@@ -1,0 +1,151 @@
+name: Build iOS IPA & Auto Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-14
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Sync web assets
+        run: npm run sync:web
+
+      - name: Add iOS platform
+        run: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+      - name: Resolve app version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RAW_TAG="${GITHUB_REF#refs/tags/}"
+            VER="${RAW_TAG#v}"
+          else
+            VER=$(node -p "require('./package.json').version")
+            RAW_TAG="v${VER}"
+          fi
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "build=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Patch Info.plist for Local Network HTTP, Version & Files access
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.ver.outputs.version }}" "$PLIST" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string ${{ steps.ver.outputs.version }}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.ver.outputs.build }}" "$PLIST" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string ${{ steps.ver.outputs.build }}" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Delete :NSLocalNetworkUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Allow ZT 368G Studio to connect to your bike Wi-Fi at 192.168.3.1:8080.'" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Delete :NSBluetoothAlwaysUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSBluetoothAlwaysUsageDescription string 'Optional Bluetooth access for future motorcycle sensors.'" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Delete :UIFileSharingEnabled" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :LSSupportsOpeningDocumentsInPlace" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$PLIST"
+
+      - name: Build unsigned Release .app
+        run: |
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP_PATH"
+          rm -rf build/Payload ZT368GStudio-unsigned.ipa
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          cd build
+          zip -qry ../ZT368GStudio-unsigned.ipa Payload
+          cd ..
+          ls -lh ZT368GStudio-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZT368GStudio-unsigned-ipa
+          path: ZT368GStudio-unsigned.ipa
+          retention-days: 30
+
+      - name: Publish GitHub Release & AltStore Source on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          VER="${{ steps.ver.outputs.version }}"
+          SIZE=$(stat -f%z ZT368GStudio-unsigned.ipa)
+          DATE=$(date -u +"%Y-%m-%d")
+          DL_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/ZT368GStudio-unsigned.ipa"
+
+          gh release view "$TAG" >/dev/null 2>&1 \
+            && gh release upload "$TAG" ZT368GStudio-unsigned.ipa --clobber \
+            || gh release create "$TAG" ZT368GStudio-unsigned.ipa \
+                --title "ZT 368G Studio ${TAG}" \
+                --notes "Automated iOS IPA build (${TAG}). Install via AltStore, SideStore, or Sideloadly."
+
+          node -e "
+            const fs = require('fs');
+            const p = 'altstore-source.json';
+            const src = JSON.parse(fs.readFileSync(p, 'utf8'));
+            const app = src.apps[0];
+            app.versions = app.versions || [];
+            app.versions = app.versions.filter(v => v.version !== '${VER}');
+            app.versions.unshift({
+              version: '${VER}',
+              date: '${DATE}',
+              localizedDescription: 'Automated build ${TAG} from GitHub Actions.',
+              downloadURL: '${DL_URL}',
+              size: ${SIZE}
+            });
+            fs.writeFileSync(p, JSON.stringify(src, null, 2) + '\n');
+          "
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout main
+          git add altstore-source.json
+          git diff --cached --quiet || (git commit -m "chore: update altstore-source.json for ${TAG}" && git push origin main)

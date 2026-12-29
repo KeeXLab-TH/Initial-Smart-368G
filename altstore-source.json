@@ -1,0 +1,33 @@
+{
+  "name": "Initial Smart 368G",
+  "subtitle": "ZT 368G Studio for iOS",
+  "description": "Offline-first dashboard background studio, color preset manager, and diagnostics tool for Zontes 368G.",
+  "identifier": "com.keexlab.zt368g.source",
+  "sourceURL": "https://raw.githubusercontent.com/KeeXLab-TH/Initial-Smart-368G/main/altstore-source.json",
+  "apps": [
+    {
+      "name": "ZT 368G Studio",
+      "bundleIdentifier": "com.zt368g.studio",
+      "developerName": "KeeXLab-TH",
+      "subtitle": "Background Studio & Color Preset Manager",
+      "localizedDescription": "Create 1280x720 RGB565 dashboard backgrounds, manage TOUR/SPORT color presets with WCAG contrast checks, and inspect bike diagnostics over local Wi-Fi (192.168.3.1:8080).",
+      "tintColor": "#3B82F6",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "date": "2026-12-29",
+          "localizedDescription": "Initial release with Background Studio, Color Preset Manager, Diagnostics, and GitHub auto-update checker.",
+          "downloadURL": "https://github.com/KeeXLab-TH/Initial-Smart-368G/releases/download/v1.0.0/ZT368GStudio-unsigned.ipa",
+          "size": 0
+        }
+      ],
+      "appPermissions": {
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "Connect to your bike Wi-Fi at 192.168.3.1:8080.",
+          "NSBluetoothAlwaysUsageDescription": "Optional Bluetooth access for future motorcycle sensors."
+        }
+      }
+    }
+  ]
+}
