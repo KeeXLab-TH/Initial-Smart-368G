@@ -703,7 +703,7 @@ sh scripts/setup-mac-runner.sh</pre>
           สั่ง Build ใหม่จากหน้าเว็บนี้ (ไม่บังคับ)
           <span class="tag" id="tokenState">ยังไม่ใส่ Token</span>
         </h2>
-        <p class="desc"><b>GitHub Token (PAT)</b> คือกุญแจอนุญาตให้หน้าเว็บนี้กดสั่ง Build แทนคุณ (เก็บในเบราว์เซอร์เครื่องนี้เท่านั้น)</p>
+        <p class="desc"><b>GitHub Token (PAT)</b> คือกุญแจอนุญาตให้หน้าเว็บนี้กดสั่ง Build และดูสถานะ Runner แทนคุณ (เก็บในเบราว์เซอร์เครื่องนี้เท่านั้น) · <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener" style="color:var(--blue-dark);font-weight:700">คลิกสร้าง Token ที่นี่ →</a></p>
 
         <div class="grid2">
           <div>
@@ -731,7 +731,7 @@ sh scripts/setup-mac-runner.sh</pre>
       <section class="card">
         <h2>
           ประวัติการ Build ล่าสุด
-          <span class="tag blue">อัปเดตทุก 10 วิ</span>
+          <span class="tag blue" id="pollTag">รีเฟรชอัตโนมัติเมื่อใส่ Token</span>
         </h2>
         <p class="desc">
           <span class="tag ok">success</span> เสร็จพร้อมโหลด &nbsp;
@@ -821,7 +821,10 @@ sh scripts/setup-mac-runner.sh</pre>
             </div>
           </div>`).join('');
       } catch (e) {
-        box.innerHTML = `<div class="item"><small>โหลดรายการ Build ไม่ได้ (${e.message})</small></div>`;
+        const msg = e.message.includes('403')
+          ? 'เกินโควต้า GitHub API (60 ครั้ง/ชม. สำหรับผู้ไม่ใส่ Token) — ใส่ GitHub Token ด้านบนจะดูสดได้ไม่จำกัดครับ'
+          : `โหลดรายการ Build ไม่ได้ (${e.message})`;
+        box.innerHTML = `<div class="item"><small>${msg}</small></div>`;
       }
     }
 
@@ -916,17 +919,30 @@ sh scripts/setup-mac-runner.sh</pre>
 
     function refreshAll() { loadRuns(); loadReleases(); loadRunners(); }
 
+    let pollTimer = null;
+    function setupPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      if (getToken()) {
+        $('pollTag').textContent = 'อัปเดตทุก 30 วิ';
+        pollTimer = setInterval(refreshAll, 30000);
+      } else {
+        $('pollTag').textContent = 'กดรีเฟรชเพื่ออัปเดต';
+      }
+    }
+
     $('btnSaveToken').onclick = () => {
       const v = $('tokenInput').value.trim();
       if (!v) return toast('กรุณาใส่ Token');
       localStorage.setItem(KEY, v);
       updateTokenUI();
+      setupPolling();
       refreshAll();
       toast('บันทึก Token แล้ว');
     };
     $('btnClearToken').onclick = () => {
       localStorage.removeItem(KEY);
       updateTokenUI();
+      setupPolling();
       refreshAll();
       toast('ล้าง Token แล้ว');
     };
@@ -945,7 +961,7 @@ sh scripts/setup-mac-runner.sh</pre>
     if (location.hash === '#control') switchPage('control');
     updateTokenUI();
     refreshAll();
-    setInterval(refreshAll, 10000);
+    setupPolling();
   </script>
 </body>
 </html>
