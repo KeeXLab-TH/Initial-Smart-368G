@@ -1,9 +1,11 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.2.0';
   const GITHUB_REPO = 'KeeXLab-TH/Initial-Smart-368G';
   const ALTSTORE_SOURCE_URL = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/altstore-source.json`;
+  const STORAGE_PROFILE = 'ztStudio.profile';
+  const STORAGE_LOGS = 'ztStudio.logs';
   const W = 1280;
   const H = 720;
   const RAW_BYTES = W * H * 2;
@@ -274,8 +276,22 @@
     showOriginal: false,
     flipH: false,
     flipV: false,
+    bgOverlay: 'none',
+    profile: loadJson(STORAGE_PROFILE, { rider: '', model: '368G', plate: '', odo: 0, serviceInterval: 1000 }),
+    logs: loadJson(STORAGE_LOGS, { fuel: [], service: [], trips: [] }),
+    hud: { watchId: null, timer: null, startTs: 0, maxSpeed: 0, tripKm: 0, lastPos: null, speedLimit: 120 },
     presets: loadPresets()
   };
+
+  function loadJson(key, fallback) {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) || 'null');
+      return v && typeof v === 'object' ? { ...fallback, ...v } : fallback;
+    } catch { return fallback; }
+  }
+  function saveJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -352,6 +368,19 @@
     $('stSet').textContent = state.bike.setName || '—';
     $('hzToggle').setAttribute('aria-checked', state.bike.hz ? 'true' : 'false');
     $('hzDesc').textContent = state.bike.hz ? t('hzOn') : t('hzOff');
+
+    // Home & Garage mirrors
+    $('greetTitle').textContent = state.profile.rider ? `สวัสดี, ${state.profile.rider}!` : 'สวัสดี!';
+    $('activeModelBadge').textContent = state.profile.model || '368G';
+    $('heroModelName').textContent = state.profile.model || '368G';
+    $('heroPlateChip').textContent = state.profile.plate || 'ZONTES';
+    $('heroOdoText').textContent = `ODO: ${state.profile.odo ? Number(state.profile.odo).toLocaleString() : '—'} กม. · เช็กระยะถัดไป ${Number(state.profile.serviceInterval || 1000).toLocaleString()} กม.`;
+    $('nextServiceTag').textContent = `${Number(state.profile.serviceInterval || 1000).toLocaleString()} กม.`;
+    const faults = state.bike.faults || [];
+    $('wlHeat').classList.toggle('on', faults.includes('coolant'));
+    $('wlFuel').classList.toggle('on', faults.includes('fuel_level'));
+    $('wlTyre').classList.toggle('on', faults.some((f) => f.includes('tyre')));
+    $('wlBatt').classList.toggle('on', faults.includes('charging') || faults.includes('battery_reading'));
   }
 
   function parseBikeState(text) {
@@ -431,6 +460,10 @@
       'fault=tyre_rear_pressure'
     ].join('\n');
     parseBikeState(sample);
+    $('tyreFront').textContent = '32.0 PSI';
+    $('tyreRear').textContent = '36.2 PSI';
+    $('bikeBatt').textContent = '14.2 V';
+    $('bikeCool').textContent = '84 °C';
     toast('โหลดข้อมูลตัวอย่างเรียบร้อย', 'ok');
   }
 
@@ -564,6 +597,10 @@
         g.fillRect(0, 0, W, H);
       }
 
+      if (!state.showOriginal && state.bgOverlay !== 'none') {
+        drawBgOverlayPack(g, state.bgOverlay);
+      }
+
       if (!state.showOriginal && c.text) {
         g.save();
         g.font = `700 ${c.textSize}px system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif`;
@@ -578,6 +615,46 @@
     } else {
       g.restore();
     }
+  }
+
+  function drawBgOverlayPack(g, kind) {
+    g.save();
+    if (kind === 'blue-arc') {
+      const top = g.createRadialGradient(W / 2, 0, 80, W / 2, 0, 760);
+      top.addColorStop(0, 'rgba(0, 136, 245, 0.42)');
+      top.addColorStop(1, 'transparent');
+      g.fillStyle = top;
+      g.fillRect(0, 0, W, H);
+      g.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+      g.lineWidth = 6;
+      g.strokeRect(14, 14, W - 28, H - 28);
+    } else if (kind === 'amber-edge') {
+      const side = g.createLinearGradient(0, 0, W, 0);
+      side.addColorStop(0, 'rgba(249, 140, 18, 0.48)');
+      side.addColorStop(0.18, 'transparent');
+      side.addColorStop(0.82, 'transparent');
+      side.addColorStop(1, 'rgba(249, 140, 18, 0.48)');
+      g.fillStyle = side;
+      g.fillRect(0, 0, W, H);
+      g.strokeStyle = 'rgba(251, 146, 60, 0.75)';
+      g.lineWidth = 5;
+      g.strokeRect(12, 12, W - 24, H - 24);
+    } else if (kind === 'sport-frame') {
+      g.fillStyle = 'rgba(239, 68, 68, 0.85)';
+      g.fillRect(0, 0, W, 10);
+      g.fillStyle = 'rgba(59, 130, 246, 0.85)';
+      g.fillRect(0, H - 10, W, 10);
+      g.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      g.lineWidth = 3;
+      g.strokeRect(20, 20, W - 40, H - 40);
+    } else if (kind === 'vignette') {
+      const v = g.createRadialGradient(W / 2, H / 2, 220, W / 2, H / 2, 760);
+      v.addColorStop(0, 'rgba(0,0,0,0)');
+      v.addColorStop(1, 'rgba(0,0,0,0.72)');
+      g.fillStyle = v;
+      g.fillRect(0, 0, W, H);
+    }
+    g.restore();
   }
 
   function applyDitherPreview(ctx) {
@@ -1124,11 +1201,16 @@
   function init() {
     $('baseUrlInput').value = state.baseUrl;
     $('appVersionTag').textContent = 'v' + APP_VERSION;
+    $('bikeModelSelect').value = state.profile.model || '368G';
+    $('bikePlateInput').value = state.profile.plate || '';
+    $('odoInput').value = state.profile.odo || '';
+    $('serviceIntervalSelect').value = String(state.profile.serviceInterval || 1000);
     populateThemeSelects();
     renderThemeFilters();
     renderThemeGrid();
     renderPalettes();
     renderPresetList();
+    renderGarageLogs();
     applyLang();
     renderBackground();
     renderDashboardMockup();
@@ -1367,6 +1449,75 @@
       renderThemeGrid();
     };
 
+    // v1.2.0 Home, Profile, Garage, HUD & Overlay handlers
+    $('btnHomeConnect').onclick = fetchBikeState;
+    $('btnHomeDemo').onclick = loadDemoData;
+    $('btnEditRider').onclick = () => {
+      const name = prompt('ใส่ชื่อผู้ขี่ของคุณ:', state.profile.rider || '');
+      if (name === null) return;
+      state.profile.rider = name.trim();
+      saveJson(STORAGE_PROFILE, state.profile);
+      updateConnUI();
+    };
+    $('btnSaveProfile').onclick = () => {
+      state.profile.model = $('bikeModelSelect').value;
+      state.profile.plate = $('bikePlateInput').value.trim();
+      saveJson(STORAGE_PROFILE, state.profile);
+      updateConnUI();
+      toast('บันทึกโปรไฟล์รถแล้ว', 'ok');
+    };
+    $('btnSaveOdo').onclick = () => {
+      state.profile.odo = Number($('odoInput').value) || 0;
+      state.profile.serviceInterval = Number($('serviceIntervalSelect').value) || 1000;
+      saveJson(STORAGE_PROFILE, state.profile);
+      updateConnUI();
+      toast('บันทึกเลขไมล์แล้ว', 'ok');
+    };
+    $('garageSubSeg').onclick = (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const sub = btn.dataset.sub;
+      $('garageSubSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === btn));
+      document.querySelectorAll('.garage-sub').forEach((el) => el.classList.toggle('active', el.id === 'garage-' + sub));
+    };
+    $('btnFuelQuick').onclick = () => {
+      state.logs.fuel.unshift({ date: new Date().toLocaleString(), odo: state.profile.odo || 0 });
+      saveJson(STORAGE_LOGS, state.logs);
+      renderGarageLogs();
+      toast('บันทึกการเติมน้ำมันแล้ว', 'ok');
+    };
+    $('btnAddService').onclick = () => {
+      const title = $('svcTitleInput').value.trim();
+      if (!title) return toast('กรุณาใส่ชื่อรายการ', 'bad');
+      const cost = Number($('svcCostInput').value) || 0;
+      state.logs.service.unshift({ title, cost, odo: state.profile.odo || 0, date: new Date().toLocaleDateString() });
+      saveJson(STORAGE_LOGS, state.logs);
+      $('svcTitleInput').value = '';
+      $('svcCostInput').value = '';
+      renderGarageLogs();
+      toast('บันทึกรายการดูแลรถแล้ว', 'ok');
+    };
+    $('btnClearTrips').onclick = () => {
+      if (!confirm('ล้างประวัติทริปทั้งหมด?')) return;
+      state.logs.trips = [];
+      saveJson(STORAGE_LOGS, state.logs);
+      renderGarageLogs();
+    };
+    $('overlayPackRow').onclick = (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      state.bgOverlay = btn.dataset.ovl;
+      $('overlayPackRow').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === btn));
+      renderBackground();
+    };
+    $('ctrlSpeedLimit').oninput = (e) => {
+      state.hud.speedLimit = Number(e.target.value);
+      $('valSpeedLimit').textContent = state.hud.speedLimit + ' km/h';
+      $('hudLimitVal').textContent = String(state.hud.speedLimit);
+    };
+    $('btnStartHud').onclick = startHudTrip;
+    $('btnStopHud').onclick = stopHudTrip;
+
     // Update checker
     $('btnCheckUpdate').onclick = () => checkForUpdates(false);
     $('btnCopyAltSource').onclick = async () => {
@@ -1386,6 +1537,98 @@
         toast(href, '');
       }
     };
+  }
+
+  function renderGarageLogs() {
+    const fList = $('fuelLogList');
+    $('fuelCountTag').textContent = state.logs.fuel.length + ' รายการ';
+    fList.innerHTML = state.logs.fuel.length
+      ? state.logs.fuel.slice(0, 8).map((x) => `<div class="preset-row"><div><strong>⛽ เติมน้ำมัน</strong><small>${x.date} · ODO ${Number(x.odo || 0).toLocaleString()} กม.</small></div></div>`).join('')
+      : '<p class="hint">ยังไม่มีประวัติเติมน้ำมัน</p>';
+
+    const sList = $('serviceLogList');
+    sList.innerHTML = state.logs.service.length
+      ? state.logs.service.map((x, idx) => `<div class="preset-row"><div><strong>${x.title}</strong><small>${x.date} · ODO ${Number(x.odo || 0).toLocaleString()} กม.</small></div><div class="row-actions tight"><span class="tag">${Number(x.cost || 0).toLocaleString()} ฿</span><button class="btn danger small" type="button" data-del-svc="${idx}">ลบ</button></div></div>`).join('')
+      : '<p class="hint">ยังไม่มีรายการบำรุงรักษา</p>';
+    sList.querySelectorAll('[data-del-svc]').forEach((b) => {
+      b.onclick = () => {
+        state.logs.service.splice(Number(b.dataset.delSvc), 1);
+        saveJson(STORAGE_LOGS, state.logs);
+        renderGarageLogs();
+      };
+    });
+
+    const tList = $('tripList');
+    tList.innerHTML = state.logs.trips.length
+      ? state.logs.trips.map((x) => `<div class="preset-row"><div><strong>${x.distanceKm} กม. · ${x.duration}</strong><small>${x.date} · Max ${x.maxSpeed} km/h</small></div></div>`).join('')
+      : '<p class="hint">ยังไม่มีทริปที่บันทึก กด "เริ่มจับทริป GPS" ที่หน้าหลัก</p>';
+  }
+
+  function haversineKm(a, b) {
+    const R = 6371;
+    const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+    const dLon = ((b.lon - a.lon) * Math.PI) / 180;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function formatDuration(sec) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function startHudTrip() {
+    if (!navigator.geolocation) return toast('อุปกรณ์นี้ไม่รองรับ GPS', 'bad');
+    state.hud.startTs = Date.now();
+    state.hud.maxSpeed = 0;
+    state.hud.tripKm = 0;
+    state.hud.lastPos = null;
+    $('btnStartHud').disabled = true;
+    $('btnStopHud').disabled = false;
+    $('hudStatusTag').textContent = 'กำลังจับ GPS';
+    $('hudStatusTag').className = 'tag ok';
+    state.hud.timer = setInterval(() => {
+      $('hudElapsed').textContent = formatDuration(Math.floor((Date.now() - state.hud.startTs) / 1000));
+    }, 1000);
+    state.hud.watchId = navigator.geolocation.watchPosition((pos) => {
+      const spKmh = pos.coords.speed != null && pos.coords.speed >= 0 ? Math.round(pos.coords.speed * 3.6) : 0;
+      if (spKmh > state.hud.maxSpeed) state.hud.maxSpeed = spKmh;
+      const cur = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      if (state.hud.lastPos) {
+        const d = haversineKm(state.hud.lastPos, cur);
+        if (d > 0.003 && d < 2) state.hud.tripKm += d;
+      }
+      state.hud.lastPos = cur;
+      $('hudSpeed').textContent = String(spKmh);
+      $('hudMaxSpeed').textContent = String(state.hud.maxSpeed);
+      $('hudTripKm').textContent = state.hud.tripKm.toFixed(2);
+      document.querySelector('.hud-card').classList.toggle('alert-speed', spKmh > state.hud.speedLimit);
+    }, () => {
+      $('hudStatusTag').textContent = 'รอสัญญาณ GPS';
+      $('hudStatusTag').className = 'tag warn';
+    }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 });
+  }
+
+  function stopHudTrip() {
+    if (state.hud.watchId != null) navigator.geolocation.clearWatch(state.hud.watchId);
+    if (state.hud.timer) clearInterval(state.hud.timer);
+    state.hud.watchId = null;
+    const dur = formatDuration(Math.floor((Date.now() - state.hud.startTs) / 1000));
+    state.logs.trips.unshift({
+      date: new Date().toLocaleString(),
+      distanceKm: state.hud.tripKm.toFixed(2),
+      maxSpeed: state.hud.maxSpeed,
+      duration: dur
+    });
+    saveJson(STORAGE_LOGS, state.logs);
+    renderGarageLogs();
+    $('btnStartHud').disabled = false;
+    $('btnStopHud').disabled = true;
+    $('hudStatusTag').textContent = 'บันทึกแล้ว';
+    $('hudStatusTag').className = 'tag';
+    document.querySelector('.hud-card').classList.remove('alert-speed');
+    toast('บันทึกทริปเรียบร้อย', 'ok');
   }
 
   function compareSemver(a, b) {
