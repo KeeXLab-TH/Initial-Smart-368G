@@ -16,6 +16,13 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "1.1.2",
+          "date": "2026-12-29",
+          "localizedDescription": "Automated build v1.1.2 from GitHub Actions.",
+          "downloadURL": "https://github.com/KeeXLab-TH/Initial-Smart-368G/releases/download/v1.1.2/InitialSMART368G-unsigned.ipa",
+          "size": 3389828
+        },
+        {
           "version": "1.1.1",
           "date": "2026-12-29",
           "localizedDescription": "Automated build v1.1.1 from GitHub Actions.",
