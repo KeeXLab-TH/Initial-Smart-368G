@@ -5,7 +5,7 @@ set -e
 
 REPO_URL="https://github.com/KeeXLab-TH/Initial-Smart-368G"
 RUNNER_DIR="$HOME/actions-runner-368g"
-RUNNER_VER="2.321.0"
+RUNNER_VER="2.338.2"
 
 echo "=== Initial SMART 368G · Mac M1 Runner Setup ==="
 echo "1) Go to: $REPO_URL/settings/actions/runners/new"
