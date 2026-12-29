@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.1.0';
   const GITHUB_REPO = 'KeeXLab-TH/Initial-Smart-368G';
   const ALTSTORE_SOURCE_URL = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/altstore-source.json`;
   const W = 1280;
@@ -14,7 +14,7 @@
 
   const I18N = {
     th: {
-      subtitle: 'Offline Dashboard & Asset Tool',
+      subtitle: 'Initial Automation LAB',
       connTitle: 'เชื่อมต่อกับรถ',
       connDesc: 'เชื่อมต่อ Wi-Fi ของรถ แล้วกดทดสอบการเชื่อมต่อเพื่อดึงสถานะธีม สี และแจ้งเตือนเซนเซอร์',
       bikeEndpoint: 'ที่อยู่ IP ของรถ',
@@ -90,7 +90,7 @@
       noFaults: 'ไม่พบแจ้งเตือนเซนเซอร์ผิดปกติ'
     },
     en: {
-      subtitle: 'Offline Dashboard & Asset Tool',
+      subtitle: 'Initial Automation LAB',
       connTitle: 'Connect to Bike',
       connDesc: 'Join the bike Wi-Fi and connect to read the active theme, colors, and sensor diagnostics.',
       bikeEndpoint: 'Bike IP Address',

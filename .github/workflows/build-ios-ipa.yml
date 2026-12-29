@@ -39,6 +39,29 @@ jobs:
           fi
           npx cap sync ios
 
+      - name: Generate iOS AppIcon from assets/icon.png
+        run: |
+          ICON_SRC="assets/icon.png"
+          ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
+          mkdir -p "$ICON_DIR"
+          sips -s format png -z 1024 1024 "$ICON_SRC" --out "$ICON_DIR/AppIcon-512@2x.png"
+          cat > "$ICON_DIR/Contents.json" << 'EOF'
+          {
+            "images" : [
+              {
+                "filename" : "AppIcon-512@2x.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          EOF
+
       - name: Resolve app version
         id: ver
         run: |
@@ -53,16 +76,18 @@ jobs:
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "build=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-      - name: Patch Info.plist for Local Network HTTP, Version & Files access
+      - name: Patch Info.plist for Local Network HTTP, Name, Version & Files access
         run: |
           PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Initial SMART 368G'" "$PLIST" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 'Initial SMART 368G'" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.ver.outputs.version }}" "$PLIST" 2>/dev/null || \
             /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string ${{ steps.ver.outputs.version }}" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.ver.outputs.build }}" "$PLIST" 2>/dev/null || \
             /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string ${{ steps.ver.outputs.build }}" "$PLIST"
 
           /usr/libexec/PlistBuddy -c "Delete :NSLocalNetworkUsageDescription" "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Allow ZT 368G Studio to connect to your bike Wi-Fi at 192.168.3.1:8080.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Allow Initial SMART 368G to connect to your bike Wi-Fi at 192.168.3.1:8080.'" "$PLIST"
 
           /usr/libexec/PlistBuddy -c "Delete :NSBluetoothAlwaysUsageDescription" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :NSBluetoothAlwaysUsageDescription string 'Optional Bluetooth access for future motorcycle sensors.'" "$PLIST"
@@ -94,19 +119,19 @@ jobs:
         run: |
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/App.app"
           test -d "$APP_PATH"
-          rm -rf build/Payload ZT368GStudio-unsigned.ipa
+          rm -rf build/Payload InitialSMART368G-unsigned.ipa
           mkdir -p build/Payload
           cp -R "$APP_PATH" build/Payload/
           cd build
-          zip -qry ../ZT368GStudio-unsigned.ipa Payload
+          zip -qry ../InitialSMART368G-unsigned.ipa Payload
           cd ..
-          ls -lh ZT368GStudio-unsigned.ipa
+          ls -lh InitialSMART368G-unsigned.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ZT368GStudio-unsigned-ipa
-          path: ZT368GStudio-unsigned.ipa
+          name: InitialSMART368G-unsigned-ipa
+          path: InitialSMART368G-unsigned.ipa
           retention-days: 30
 
       - name: Publish GitHub Release & AltStore Source on tag push
@@ -116,15 +141,15 @@ jobs:
         run: |
           TAG="${{ steps.ver.outputs.tag }}"
           VER="${{ steps.ver.outputs.version }}"
-          SIZE=$(stat -f%z ZT368GStudio-unsigned.ipa)
+          SIZE=$(stat -f%z InitialSMART368G-unsigned.ipa)
           DATE=$(date -u +"%Y-%m-%d")
-          DL_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/ZT368GStudio-unsigned.ipa"
+          DL_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/InitialSMART368G-unsigned.ipa"
 
           gh release view "$TAG" >/dev/null 2>&1 \
-            && gh release upload "$TAG" ZT368GStudio-unsigned.ipa --clobber \
-            || gh release create "$TAG" ZT368GStudio-unsigned.ipa \
-                --title "ZT 368G Studio ${TAG}" \
-                --notes "Automated iOS IPA build (${TAG}). Install via AltStore, SideStore, or Sideloadly."
+            && gh release upload "$TAG" InitialSMART368G-unsigned.ipa --clobber \
+            || gh release create "$TAG" InitialSMART368G-unsigned.ipa \
+                --title "Initial SMART 368G ${TAG}" \
+                --notes "Automated iOS IPA build (${TAG}) with Initial Automation LAB branding. Install via AltStore, SideStore, or Sideloadly."
 
           node -e "
             const fs = require('fs');
