@@ -16,6 +16,13 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "1.1.1",
+          "date": "2026-12-29",
+          "localizedDescription": "Automated build v1.1.1 from GitHub Actions.",
+          "downloadURL": "https://github.com/KeeXLab-TH/Initial-Smart-368G/releases/download/v1.1.1/InitialSMART368G-unsigned.ipa",
+          "size": 3389826
+        },
+        {
           "version": "1.1.0",
           "date": "2026-12-29",
           "localizedDescription": "Rebranded as Initial SMART 368G with official Initial Automation LAB logo and iOS app icon.",
