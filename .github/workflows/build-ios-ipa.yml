@@ -63,12 +63,17 @@ jobs:
       - name: Sync web assets
         run: npm run sync:web
 
-      - name: Add iOS platform
+      - name: Add iOS platform & install CocoaPods
         run: |
           if [ ! -d "ios" ]; then
             npx cap add ios
           fi
           npx cap sync ios
+          sed -i '' "s/platform :ios, '13.0'/platform :ios, '15.0'/g" ios/App/Podfile || true
+          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" ios/App/App.xcodeproj/project.pbxproj || true
+          if [ -f "ios/App/Podfile" ]; then
+            (cd ios/App && pod install)
+          fi
 
       - name: Generate iOS AppIcon from assets/icon.png
         run: |
@@ -154,6 +159,7 @@ jobs:
                 -configuration Release \
                 -sdk iphoneos \
                 -derivedDataPath build/DerivedData \
+                IPHONEOS_DEPLOYMENT_TARGET=15.0 \
                 CODE_SIGNING_ALLOWED=NO \
                 CODE_SIGNING_REQUIRED=NO \
                 CODE_SIGN_IDENTITY="" \
@@ -170,6 +176,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             CONFIGURATION_BUILD_DIR="$OUT_DIR" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
