@@ -66,20 +66,50 @@ jobs:
       - name: Add iOS platform & install CocoaPods
         run: |
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          if [ ! -d "ios" ]; then
+          if [ ! -f "ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme" ]; then
+            echo "Fresh ios/ directory generation to ensure shared App scheme exists..."
+            rm -rf ios
             npx cap add ios
           fi
           npx cap sync ios
-          sed -i '' "s/platform :ios, '13.0'/platform :ios, '15.0'/g" ios/App/Podfile || true
+
+          PODFILE="ios/App/Podfile"
+          if [ -f "$PODFILE" ]; then
+            sed -i '' "s/platform :ios, '13.0'/platform :ios, '15.0'/g" "$PODFILE" || true
+            sed -i '' "s/platform :ios, '14.0'/platform :ios, '15.0'/g" "$PODFILE" || true
+            if ! grep -q "IPHONEOS_DEPLOYMENT_TARGET" "$PODFILE"; then
+              cat >> "$PODFILE" << 'RUBYEOF'
+
+          post_install do |installer|
+            installer.pods_project.targets.each do |target|
+              target.build_configurations.each do |config|
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+                config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
+              end
+            end
+          end
+          RUBYEOF
+            fi
+          fi
+
           sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" ios/App/App.xcodeproj/project.pbxproj || true
+          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" ios/App/App.xcodeproj/project.pbxproj || true
+
           POD_BIN=$(command -v pod || find /opt/homebrew /usr/local /Library/Ruby -name pod -type f 2>/dev/null | head -n 1 || true)
           if [ -z "$POD_BIN" ]; then
             echo "ERROR: CocoaPods not found on this Mac! Run: brew install cocoapods"
             exit 1
           fi
           echo "Using pod: $POD_BIN"
-          if [ -f "ios/App/Podfile" ]; then
-            (cd ios/App && "$POD_BIN" install)
+          (cd ios/App && "$POD_BIN" install)
+
+          # Ensure shared scheme exists inside xcworkspace
+          mkdir -p ios/App/App.xcodeproj/xcshareddata/xcschemes
+          if [ ! -f "ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme" ]; then
+            FOUND=$(find ios/App -name "*.xcscheme" 2>/dev/null | head -n 1 || true)
+            if [ -n "$FOUND" ]; then
+              cp "$FOUND" ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme
+            fi
           fi
 
       - name: Generate iOS AppIcon from assets/icon.png
@@ -129,18 +159,18 @@ jobs:
       - name: Patch Info.plist for Local Network HTTP, Name, Version & Files access
         run: |
           PLIST="ios/App/App/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Initial SMART 368G'" "$PLIST" 2>/dev/null || \
-            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 'Initial SMART 368G'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Initial SMART 368G" "$PLIST" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Initial SMART 368G" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.ver.outputs.version }}" "$PLIST" 2>/dev/null || \
             /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string ${{ steps.ver.outputs.version }}" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.ver.outputs.build }}" "$PLIST" 2>/dev/null || \
             /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string ${{ steps.ver.outputs.build }}" "$PLIST"
 
           /usr/libexec/PlistBuddy -c "Delete :NSLocalNetworkUsageDescription" "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Allow Initial SMART 368G to connect to your bike Wi-Fi at 192.168.3.1:8080.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string Allow Initial SMART 368G to connect to your bike Wi-Fi at 192.168.3.1:8080." "$PLIST"
 
           /usr/libexec/PlistBuddy -c "Delete :NSBluetoothAlwaysUsageDescription" "$PLIST" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Add :NSBluetoothAlwaysUsageDescription string 'Optional Bluetooth access for future motorcycle sensors.'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSBluetoothAlwaysUsageDescription string Optional Bluetooth access for future motorcycle sensors." "$PLIST"
 
           /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST"
@@ -152,47 +182,35 @@ jobs:
           /usr/libexec/PlistBuddy -c "Delete :LSSupportsOpeningDocumentsInPlace" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$PLIST"
 
-      - name: Build unsigned Release .app (incremental)
+      - name: Build unsigned Release .app (workspace + Pods)
         run: |
-          if [ -d "ios/App/App.xcworkspace" ]; then
-            echo "=== Workspace schemes ==="
-            xcodebuild -workspace ios/App/App.xcworkspace -list || true
-            SCHEME=$(xcodebuild -workspace ios/App/App.xcworkspace -list 2>/dev/null | awk '/Schemes:/{f=1;next} f && NF{gsub(/^[ \t]+|[ \t]+$/,""); print; exit}')
-            if [ -n "$SCHEME" ]; then
-              echo "Building workspace with scheme: $SCHEME"
-              xcodebuild \
-                -workspace ios/App/App.xcworkspace \
-                -scheme "$SCHEME" \
-                -configuration Release \
-                -sdk iphoneos \
-                -derivedDataPath build/DerivedData \
-                IPHONEOS_DEPLOYMENT_TARGET=15.0 \
-                CODE_SIGNING_ALLOWED=NO \
-                CODE_SIGNING_REQUIRED=NO \
-                CODE_SIGN_IDENTITY="" \
-                build
-              exit 0
-            fi
-          fi
-          echo "Fallback: building xcodeproj target App"
-          OUT_DIR="$(pwd)/build/DerivedData/Build/Products/Release-iphoneos"
-          mkdir -p "$OUT_DIR"
+          rm -rf build/DerivedData
+          echo "=== Schemes in workspace ==="
+          xcodebuild -workspace ios/App/App.xcworkspace -list || true
           xcodebuild \
-            -project ios/App/App.xcodeproj \
-            -target App \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
             -configuration Release \
             -sdk iphoneos \
-            CONFIGURATION_BUILD_DIR="$OUT_DIR" \
+            -derivedDataPath build/DerivedData \
             IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             build
 
-      - name: Package IPA
+      - name: Package IPA & verify embedded Frameworks
         run: |
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/App.app"
           test -d "$APP_PATH"
+          echo "=== Checking App.app contents ==="
+          ls -la "$APP_PATH"
+          echo "=== Checking embedded Frameworks ==="
+          ls -la "$APP_PATH/Frameworks" || true
+          if [ ! -d "$APP_PATH/Frameworks/Capacitor.framework" ]; then
+            echo "ERROR: Capacitor.framework is missing! App would crash on launch."
+            exit 1
+          fi
           rm -rf build/Payload InitialSMART368G-unsigned.ipa
           mkdir -p build/Payload
           cp -R "$APP_PATH" build/Payload/
