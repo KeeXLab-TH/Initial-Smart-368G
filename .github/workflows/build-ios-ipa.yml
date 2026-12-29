@@ -142,12 +142,33 @@ jobs:
 
       - name: Build unsigned Release .app (incremental)
         run: |
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            echo "=== Workspace schemes ==="
+            xcodebuild -workspace ios/App/App.xcworkspace -list || true
+            SCHEME=$(xcodebuild -workspace ios/App/App.xcworkspace -list 2>/dev/null | awk '/Schemes:/{f=1;next} f && NF{gsub(/^[ \t]+|[ \t]+$/,""); print; exit}')
+            if [ -n "$SCHEME" ]; then
+              echo "Building workspace with scheme: $SCHEME"
+              xcodebuild \
+                -workspace ios/App/App.xcworkspace \
+                -scheme "$SCHEME" \
+                -configuration Release \
+                -sdk iphoneos \
+                -derivedDataPath build/DerivedData \
+                CODE_SIGNING_ALLOWED=NO \
+                CODE_SIGNING_REQUIRED=NO \
+                CODE_SIGN_IDENTITY="" \
+                build
+              exit 0
+            fi
+          fi
+          echo "Fallback: building xcodeproj target App"
           xcodebuild \
-            -workspace ios/App/App.xcworkspace \
-            -scheme App \
+            -project ios/App/App.xcodeproj \
+            -target App \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build/DerivedData \
+            CONFIGURATION_BUILD_DIR="$(pwd)/build/DerivedData/Build/Products/Release-iphoneos" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
