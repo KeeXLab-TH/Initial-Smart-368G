@@ -162,13 +162,14 @@ jobs:
             fi
           fi
           echo "Fallback: building xcodeproj target App"
+          OUT_DIR="$(pwd)/build/DerivedData/Build/Products/Release-iphoneos"
+          mkdir -p "$OUT_DIR"
           xcodebuild \
             -project ios/App/App.xcodeproj \
             -target App \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath build/DerivedData \
-            CONFIGURATION_BUILD_DIR="$(pwd)/build/DerivedData/Build/Products/Release-iphoneos" \
+            CONFIGURATION_BUILD_DIR="$OUT_DIR" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
