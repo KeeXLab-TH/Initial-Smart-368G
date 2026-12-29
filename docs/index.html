@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080b10">
+  <title>Initial SMART 368G · Build Control</title>
+  <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/KeeXLab-TH/Initial-Smart-368G/main/assets/icon.png">
+  <style>
+    :root{--bg:#080b10;--s1:#111620;--s2:#171d2a;--line:#252f42;--tx:#eef2f7;--mu:#8c99b0;--ac:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--r:14px}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif}
+    main{max-width:960px;margin:0 auto;padding:20px 16px 48px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px;flex-wrap:wrap}
+    .brand{display:flex;align-items:center;gap:12px}
+    .brand img{width:46px;height:46px;border-radius:12px;background:#fff;padding:2px;object-fit:contain}
+    .brand h1{margin:0;font-size:20px;line-height:1.2}
+    .brand small{color:var(--mu);font-size:12px}
+    .grid{display:grid;grid-template-columns:1fr;gap:16px}
+    @media(min-width:760px){.grid{grid-template-columns:1fr 1fr}}
+    .card{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+    .card h2{margin:0 0 10px;font-size:16px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .mt{margin-top:16px}
+    label{display:block;font-size:12.5px;color:var(--mu);margin:10px 0 4px}
+    input,select{width:100%;background:var(--s2);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit}
+    .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--s2);color:var(--tx);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:none}
+    .btn.p{background:var(--ac);border-color:var(--ac);color:#fff}
+    .btn.sm{min-height:32px;padding:0 10px;font-size:12.5px}
+    .btn:disabled{opacity:.5;cursor:not-allowed}
+    .tag{font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;border:1px solid var(--line);background:var(--s2);color:var(--mu)}
+    .tag.ok{color:#86efac;border-color:rgba(34,197,94,.4);background:rgba(34,197,94,.12)}
+    .tag.warn{color:#fde68a;border-color:rgba(245,158,11,.4);background:rgba(245,158,11,.12)}
+    .tag.bad{color:#fecaca;border-color:rgba(239,68,68,.4);background:rgba(239,68,68,.12)}
+    .list{display:flex;flex-direction:column;gap:8px}
+    .item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:var(--s2);border:1px solid var(--line);flex-wrap:wrap}
+    .item strong{display:block;font-size:14px}
+    .item small{color:var(--mu);font-size:12px}
+    code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+    pre{margin:8px 0 0;background:#0a0e16;border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+    .hint{font-size:12.5px;color:var(--mu);margin:8px 0 0}
+    .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);background:#1e293b;color:#fff;padding:10px 18px;border-radius:99px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;border:1px solid rgba(255,255,255,.15)}
+    .toast.show{opacity:1;transform:translate(-50%,0)}
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand">
+        <img src="https://raw.githubusercontent.com/KeeXLab-TH/Initial-Smart-368G/main/assets/icon.png" alt="Logo">
+        <div>
+          <h1>Initial SMART 368G · Build Control</h1>
+          <small>ควบคุมเครื่อง Mac M1 Build Runner &amp; ดาวน์โหลด IPA ผ่านเว็บ</small>
+        </div>
+      </div>
+      <div class="row" style="margin:0">
+        <button class="btn sm" id="btnRefresh" type="button">รีเฟรช</button>
+        <a class="btn sm" href="https://github.com/KeeXLab-TH/Initial-Smart-368G" target="_blank" rel="noopener">GitHub Repo</a>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <h2>สั่ง Build IPA ใหม่ <span class="tag" id="tokenState">ยังไม่ใส่ Token</span></h2>
+        <label for="tokenInput">GitHub Token (PAT · เก็บในเครื่องนี้เท่านั้น)</label>
+        <input id="tokenInput" type="password" placeholder="ghp_... หรือ github_pat_..." autocomplete="off">
+        <p class="hint">สร้าง Token ที่มีสิทธิ์ <code>actions: write</code> (เฉพาะ repo <code>Initial-Smart-368G</code>) เพื่อให้หน้านี้กดสั่ง Build และดูสถานะ Runner ได้</p>
+
+        <label for="runnerSelect">เครื่องที่จะใช้ Build</label>
+        <select id="runnerSelect">
+          <option value="self-hosted">MacBook Air M1 (Self-Hosted · เร็วสุด ~30-60 วิ)</option>
+          <option value="macos-latest">GitHub Cloud (macos-latest)</option>
+        </select>
+
+        <label for="tagInput">Release Tag (เว้นว่างถ้าต้องการแค่ Artifact)</label>
+        <input id="tagInput" type="text" placeholder="เช่น v1.1.1">
+
+        <div class="row">
+          <button class="btn p" id="btnTrigger" type="button">▶ สั่ง Build เดี๋ยวนี้</button>
+          <button class="btn" id="btnSaveToken" type="button">บันทึก Token</button>
+          <button class="btn" id="btnClearToken" type="button">ล้าง</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>สถานะ Mac M1 Runner &amp; AltStore</h2>
+        <div id="runnerBox" class="list">
+          <div class="item"><div><strong>ต้องใส่ Token เพื่อเช็กสถานะ Runner</strong><small>หรือดูได้ที่ GitHub → Settings → Actions → Runners</small></div></div>
+        </div>
+        <div class="row">
+          <button class="btn sm" id="btnCopyAlt" type="button">คัดลอก AltStore Source URL</button>
+          <a class="btn sm" href="https://github.com/KeeXLab-TH/Initial-Smart-368G/settings/actions/runners/new" target="_blank" rel="noopener">หน้าเพิ่ม Runner</a>
+        </div>
+        <p class="hint">คำสั่งติดตั้ง Runner บน MacBook Air M1 (รันครั้งเดียว):</p>
+        <pre>git clone https://github.com/KeeXLab-TH/Initial-Smart-368G.git
+cd Initial-Smart-368G
+sh scripts/setup-mac-runner.sh</pre>
+      </div>
+    </div>
+
+    <div class="card mt">
+      <h2>Build ล่าสุด (GitHub Actions) <span class="tag" id="autoTag">Auto-refresh 10s</span></h2>
+      <div id="runsList" class="list"><div class="item"><small>กำลังโหลด...</small></div></div>
+    </div>
+
+    <div class="card mt">
+      <h2>Releases &amp; ดาวน์โหลด IPA</h2>
+      <div id="releasesList" class="list"><div class="item"><small>กำลังโหลด...</small></div></div>
+    </div>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script>
+    const REPO = 'KeeXLab-TH/Initial-Smart-368G';
+    const WORKFLOW = 'build-ios-ipa.yml';
+    const ALT_URL = `https://raw.githubusercontent.com/${REPO}/main/altstore-source.json`;
+    const KEY = 'initial368g.ghToken';
+    const $ = (id) => document.getElementById(id);
+
+    function toast(msg) {
+      const e = $('toast');
+      e.textContent = msg;
+      e.className = 'toast show';
+      clearTimeout(window._t);
+      window._t = setTimeout(() => { e.className = 'toast'; }, 2600);
+    }
+
+    function getToken() { return localStorage.getItem(KEY) || ''; }
+    function headers() {
+      const h = { Accept: 'application/vnd.github+json' };
+      const t = getToken();
+      if (t) h.Authorization = 'Bearer ' + t;
+      return h;
+    }
+
+    function updateTokenUI() {
+      const t = getToken();
+      $('tokenInput').value = t;
+      $('tokenState').textContent = t ? 'พร้อมใช้งาน' : 'ยังไม่ใส่ Token';
+      $('tokenState').className = 'tag ' + (t ? 'ok' : '');
+    }
+
+    function statusTag(status, conclusion) {
+      if (status !== 'completed') return `<span class="tag warn">${status}</span>`;
+      if (conclusion === 'success') return `<span class="tag ok">success</span>`;
+      return `<span class="tag bad">${conclusion || 'failed'}</span>`;
+    }
+
+    async function loadRuns() {
+      const box = $('runsList');
+      try {
+        const res = await fetch(`https://api.github.com/repos/${REPO}/actions/runs?per_page=8`, { headers: headers(), cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const runs = data.workflow_runs || [];
+        if (!runs.length) { box.innerHTML = '<div class="item"><small>ยังไม่มีประวัติการ Build</small></div>'; return; }
+        box.innerHTML = runs.map((r) => `
+          <div class="item">
+            <div>
+              <strong>#${r.run_number} · ${r.display_title || r.name}</strong>
+              <small>${r.head_branch} · ${new Date(r.created_at).toLocaleString()}</small>
+            </div>
+            <div class="row" style="margin:0;align-items:center">
+              ${statusTag(r.status, r.conclusion)}
+              <a class="btn sm" href="${r.html_url}" target="_blank" rel="noopener">ดู Log</a>
+            </div>
+          </div>`).join('');
+      } catch (e) {
+        box.innerHTML = `<div class="item"><small>โหลดรายการ Build ไม่ได้ (${e.message})</small></div>`;
+      }
+    }
+
+    async function loadReleases() {
+      const box = $('releasesList');
+      try {
+        const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=6`, { headers: headers(), cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const list = await res.json();
+        if (!list.length) { box.innerHTML = '<div class="item"><small>ยังไม่มี Release</small></div>'; return; }
+        box.innerHTML = list.map((rel) => {
+          const ipa = (rel.assets || []).find((a) => String(a.name || '').toLowerCase().endsWith('.ipa'));
+          return `<div class="item">
+            <div>
+              <strong>${rel.name || rel.tag_name}</strong>
+              <small>${rel.tag_name} · ${new Date(rel.published_at || rel.created_at).toLocaleString()}</small>
+            </div>
+            <div class="row" style="margin:0">
+              ${ipa ? `<a class="btn p sm" href="${ipa.browser_download_url}">ดาวน์โหลด .ipa</a>` : ''}
+              <a class="btn sm" href="${rel.html_url}" target="_blank" rel="noopener">เปิดหน้า Release</a>
+            </div>
+          </div>`;
+        }).join('');
+      } catch (e) {
+        box.innerHTML = `<div class="item"><small>โหลด Release ไม่ได้ (${e.message})</small></div>`;
+      }
+    }
+
+    async function loadRunners() {
+      const box = $('runnerBox');
+      if (!getToken()) {
+        box.innerHTML = '<div class="item"><div><strong>ต้องใส่ Token เพื่อเช็กสถานะ Runner</strong><small>หรือดูได้ที่ GitHub → Settings → Actions → Runners</small></div></div>';
+        return;
+      }
+      try {
+        const res = await fetch(`https://api.github.com/repos/${REPO}/actions/runners`, { headers: headers(), cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const runners = data.runners || [];
+        if (!runners.length) {
+          box.innerHTML = '<div class="item"><div><strong>ยังไม่มี Mac Runner ลงทะเบียน</strong><small>รันสคริปต์ setup-mac-runner.sh บน MacBook Air M1</small></div></div>';
+          return;
+        }
+        box.innerHTML = runners.map((r) => `
+          <div class="item">
+            <div><strong>${r.name}</strong><small>${(r.labels || []).map((l) => l.name).join(', ')}</small></div>
+            <span class="tag ${r.status === 'online' ? 'ok' : 'bad'}">${r.status}${r.busy ? ' · busy' : ''}</span>
+          </div>`).join('');
+      } catch {
+        box.innerHTML = '<div class="item"><small>ไม่สามารถอ่านสถานะ Runner ได้ (ตรวจสิทธิ์ Token)</small></div>';
+      }
+    }
+
+    async function triggerBuild() {
+      const token = getToken();
+      if (!token) return toast('กรุณาใส่และบันทึก GitHub Token ก่อน');
+      const btn = $('btnTrigger');
+      btn.disabled = true;
+      try {
+        const res = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches`, {
+          method: 'POST',
+          headers: { ...headers(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ref: 'main',
+            inputs: {
+              runner_mode: $('runnerSelect').value,
+              release_tag: $('tagInput').value.trim()
+            }
+          })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        toast('ส่งคำสั่ง Build แล้ว! กำลังอัปเดตสถานะ...');
+        setTimeout(() => { loadRuns(); loadRunners(); }, 2000);
+      } catch (e) {
+        toast('สั่ง Build ไม่สำเร็จ: ' + e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function refreshAll() { loadRuns(); loadReleases(); loadRunners(); }
+
+    $('btnSaveToken').onclick = () => {
+      const v = $('tokenInput').value.trim();
+      if (!v) return toast('กรุณาใส่ Token');
+      localStorage.setItem(KEY, v);
+      updateTokenUI();
+      refreshAll();
+      toast('บันทึก Token แล้ว');
+    };
+    $('btnClearToken').onclick = () => {
+      localStorage.removeItem(KEY);
+      updateTokenUI();
+      refreshAll();
+      toast('ล้าง Token แล้ว');
+    };
+    $('btnTrigger').onclick = triggerBuild;
+    $('btnRefresh').onclick = refreshAll;
+    $('btnCopyAlt').onclick = async () => {
+      try { await navigator.clipboard.writeText(ALT_URL); toast('คัดลอก AltStore Source URL แล้ว'); }
+      catch { toast(ALT_URL); }
+    };
+
+    updateTokenUI();
+    refreshAll();
+    setInterval(refreshAll, 10000);
+  </script>
+</body>
+</html>

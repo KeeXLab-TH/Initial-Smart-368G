@@ -2,6 +2,20 @@ name: Build iOS IPA & Auto Release
 
 on:
   workflow_dispatch:
+    inputs:
+      runner_mode:
+        description: 'Build machine (self-hosted M1 Mac or GitHub Cloud)'
+        required: true
+        default: 'macos-latest'
+        type: choice
+        options:
+          - macos-latest
+          - self-hosted
+      release_tag:
+        description: 'Optional tag to publish release (e.g. v1.1.1, leave empty for artifact only)'
+        required: false
+        default: ''
+        type: string
   push:
     branches:
       - main
@@ -12,9 +26,13 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ipa:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner_mode == 'self-hosted' && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-latest' }}
     timeout-minutes: 25
 
     steps:
@@ -25,6 +43,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Cache npm dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-${{ hashFiles('package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
@@ -65,16 +91,23 @@ jobs:
       - name: Resolve app version
         id: ver
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+          if [ -n "${{ inputs.release_tag }}" ]; then
+            RAW_TAG="${{ inputs.release_tag }}"
+            VER="${RAW_TAG#v}"
+            DO_RELEASE="true"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             RAW_TAG="${GITHUB_REF#refs/tags/}"
             VER="${RAW_TAG#v}"
+            DO_RELEASE="true"
           else
             VER=$(node -p "require('./package.json').version")
             RAW_TAG="v${VER}"
+            DO_RELEASE="false"
           fi
           echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "build=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "do_release=${DO_RELEASE}" >> "$GITHUB_OUTPUT"
 
       - name: Patch Info.plist for Local Network HTTP, Name, Version & Files access
         run: |
@@ -102,7 +135,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Delete :LSSupportsOpeningDocumentsInPlace" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$PLIST"
 
-      - name: Build unsigned Release .app
+      - name: Build unsigned Release .app (incremental)
         run: |
           xcodebuild \
             -workspace ios/App/App.xcworkspace \
@@ -113,7 +146,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            clean build
+            build
 
       - name: Package IPA
         run: |
@@ -134,8 +167,8 @@ jobs:
           path: InitialSMART368G-unsigned.ipa
           retention-days: 30
 
-      - name: Publish GitHub Release & AltStore Source on tag push
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release & AltStore Source
+        if: steps.ver.outputs.do_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
