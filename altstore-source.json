@@ -17,9 +17,9 @@
         {
           "version": "1.0.0",
           "date": "2026-12-29",
-          "localizedDescription": "Initial release with Background Studio, Color Preset Manager, Diagnostics, and GitHub auto-update checker.",
+          "localizedDescription": "Automated build v1.0.0 from GitHub Actions.",
           "downloadURL": "https://github.com/KeeXLab-TH/Initial-Smart-368G/releases/download/v1.0.0/ZT368GStudio-unsigned.ipa",
-          "size": 0
+          "size": 747441
         }
       ],
       "appPermissions": {
