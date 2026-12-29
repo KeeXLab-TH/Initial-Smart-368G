@@ -650,6 +650,43 @@
 
       <section class="card">
         <h2>
+          สถานะสด &amp; เครื่องมือช่วยเช็ก (Live Tools)
+          <button class="btn sm" id="btnRunTools" type="button">↻ เช็กใหม่ทั้งหมด</button>
+        </h2>
+        <p class="desc">สรุปข้อมูลสำคัญในมุมเดียว: ตอนนี้กำลังรันอะไรอยู่, สถานะ Mac M1, IP และความเร็วเน็ตของคุณ</p>
+        <div class="spec-grid">
+          <div class="spec">
+            <small>งานที่กำลังรันอยู่ตอนนี้</small>
+            <strong id="liveJobTitle">กำลังตรวจสอบ...</strong>
+            <div style="margin-top:6px"><span class="tag" id="liveJobTag">—</span></div>
+          </div>
+          <div class="spec">
+            <small>MacBook Air M1 Runner</small>
+            <strong id="liveMacTitle">กำลังตรวจสอบ...</strong>
+            <div style="margin-top:6px"><span class="tag" id="liveMacTag">—</span></div>
+          </div>
+          <div class="spec">
+            <small>Public IP / เครือข่าย</small>
+            <strong id="liveIpTitle">—</strong>
+            <div style="margin-top:4px;font-size:12px;color:var(--muted)" id="liveIpSub">กดเช็กเพื่อดู IP และผู้ให้บริการเน็ต</div>
+          </div>
+          <div class="spec">
+            <small>ความเร็วเน็ต &amp; Ping</small>
+            <strong id="liveSpeedTitle">—</strong>
+            <div class="row" style="margin-top:8px">
+              <button class="btn p sm" id="btnSpeedTest" type="button">⚡ ทดสอบความเร็วเน็ต</button>
+            </div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn sm" id="btnCopyBikeIp" type="button">คัดลอก IP รถ (192.168.3.1:8080)</button>
+          <a class="btn sm" href="https://github.com/KeeXLab-TH/Initial-Smart-368G/actions" target="_blank" rel="noopener">เปิด GitHub Actions</a>
+          <a class="btn sm" href="https://github.com/KeeXLab-TH/Initial-Smart-368G/releases" target="_blank" rel="noopener">เปิด Releases</a>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>
           เชื่อม MacBook Air M1 มาช่วย Build
           <span class="tag blue">ทำครั้งเดียว · เร็ว ~30-60 วิ</span>
         </h2>
@@ -808,6 +845,21 @@ sh scripts/setup-mac-runner.sh</pre>
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         const runs = data.workflow_runs || [];
+        const active = runs.find((r) => r.status !== 'completed');
+        if (active) {
+          $('liveJobTitle').textContent = `#${active.run_number} · ${active.display_title || active.name}`;
+          $('liveJobTag').textContent = active.status;
+          $('liveJobTag').className = 'tag warn';
+        } else if (runs.length) {
+          const last = runs[0];
+          $('liveJobTitle').textContent = `ว่าง (ล่าสุด #${last.run_number} ${last.conclusion || ''})`;
+          $('liveJobTag').textContent = last.conclusion === 'success' ? 'idle · ล่าสุดผ่าน' : 'idle · ล่าสุด ' + (last.conclusion || '');
+          $('liveJobTag').className = 'tag ' + (last.conclusion === 'success' ? 'ok' : 'bad');
+        } else {
+          $('liveJobTitle').textContent = 'ยังไม่มีงาน Build';
+          $('liveJobTag').textContent = 'idle';
+          $('liveJobTag').className = 'tag';
+        }
         if (!runs.length) { box.innerHTML = '<div class="item"><small>ยังไม่มีประวัติการ Build</small></div>'; return; }
         box.innerHTML = runs.map((r) => `
           <div class="item">
@@ -868,6 +920,9 @@ sh scripts/setup-mac-runner.sh</pre>
     async function loadRunners() {
       const box = $('runnerBox');
       if (!getToken()) {
+        $('liveMacTitle').textContent = 'ใส่ Token เพื่อเช็กสด';
+        $('liveMacTag').textContent = 'ไม่ได้เช็ก';
+        $('liveMacTag').className = 'tag';
         box.innerHTML = '<div class="item"><div><strong>สถานะ Runner</strong><small>ใส่ GitHub Token ด้านล่างถ้าต้องการเช็กสถานะสดตรงนี้</small></div><span class="tag">ไม่ได้เช็ก</span></div>';
         return;
       }
@@ -877,16 +932,77 @@ sh scripts/setup-mac-runner.sh</pre>
         const data = await res.json();
         const runners = data.runners || [];
         if (!runners.length) {
+          $('liveMacTitle').textContent = 'ยังไม่พบ Mac Runner';
+          $('liveMacTag').textContent = 'offline';
+          $('liveMacTag').className = 'tag warn';
           box.innerHTML = '<div class="item"><div><strong>ยังไม่มี Mac Runner เชื่อมอยู่</strong><small>ทำตามขั้นที่ 1 → 2 → 3 ด้านบนได้เลยครับ</small></div><span class="tag warn">ยังไม่ได้ตั้งค่า</span></div>';
           return;
         }
+        const m = runners[0];
+        $('liveMacTitle').textContent = m.name;
+        $('liveMacTag').textContent = m.status + (m.busy ? ' · กำลัง Build' : ' · พร้อมรับงาน');
+        $('liveMacTag').className = 'tag ' + (m.status === 'online' ? 'ok' : 'bad');
         box.innerHTML = runners.map((r) => `
           <div class="item">
             <div><strong>${r.name}</strong><small>${(r.labels || []).map((l) => l.name).join(', ')}</small></div>
             <span class="tag ${r.status === 'online' ? 'ok' : 'bad'}">${r.status}${r.busy ? ' · กำลัง Build' : ''}</span>
           </div>`).join('');
       } catch {
-        box.innerHTML = '<div class="item"><small>อ่านสถานะ Runner ไม่ได้ (ตรวจสิทธิ์ Token)</small></div>';
+        $('liveMacTitle').textContent = 'ต้องเปิดสิทธิ์ Administration: Read';
+        $('liveMacTag').textContent = 'no permission';
+        $('liveMacTag').className = 'tag warn';
+        box.innerHTML = '<div class="item"><small>อ่านสถานะ Runner ไม่ได้ (เพิ่มสิทธิ์ Administration: Read-only ให้ Token)</small></div>';
+      }
+    }
+
+    async function checkPublicIp() {
+      $('liveIpTitle').textContent = 'กำลังเช็ก IP...';
+      try {
+        const res = await fetch('https://ipwho.is/', { cache: 'no-store' });
+        const d = await res.json();
+        if (d && d.ip) {
+          $('liveIpTitle').textContent = d.ip;
+          const isp = (d.connection && d.connection.isp) ? d.connection.isp : '';
+          $('liveIpSub').textContent = [d.city, d.country, isp].filter(Boolean).join(' · ') || 'ออนไลน์ปกติ';
+          return;
+        }
+        throw new Error('no ip');
+      } catch {
+        try {
+          const r2 = await fetch('https://api.ipify.org?format=json', { cache: 'no-store' });
+          const d2 = await r2.json();
+          $('liveIpTitle').textContent = d2.ip || '—';
+          $('liveIpSub').textContent = 'ออนไลน์ปกติ';
+        } catch {
+          $('liveIpTitle').textContent = 'ออฟไลน์ / เช็กไม่ได้';
+          $('liveIpSub').textContent = 'อาจกำลังต่อ Wi-Fi รถที่ไม่มีอินเทอร์เน็ต';
+        }
+      }
+    }
+
+    async function runSpeedTest() {
+      const btn = $('btnSpeedTest');
+      btn.disabled = true;
+      $('liveSpeedTitle').textContent = 'กำลังทดสอบ...';
+      try {
+        const t0 = performance.now();
+        await fetch('https://api.github.com/zen', { cache: 'no-store' });
+        const ping = Math.round(performance.now() - t0);
+
+        const bytes = 2000000;
+        const s0 = performance.now();
+        const res = await fetch(`https://speed.cloudflare.com/__down?bytes=${bytes}&t=${Date.now()}`, { cache: 'no-store' });
+        const buf = await res.arrayBuffer();
+        const sec = Math.max(0.05, (performance.now() - s0) / 1000);
+        const mbps = ((buf.byteLength * 8) / sec / 1e6).toFixed(1);
+        $('liveSpeedTitle').textContent = `${mbps} Mbps · Ping ${ping} ms`;
+        toast(`ความเร็วเน็ต ~${mbps} Mbps (Ping ${ping} ms)`);
+      } catch {
+        const est = navigator.connection && navigator.connection.downlink ? `~${navigator.connection.downlink} Mbps` : 'ทดสอบไม่ได้';
+        $('liveSpeedTitle').textContent = est;
+        toast('ทดสอบความเร็วเน็ตไม่สำเร็จ');
+      } finally {
+        btn.disabled = false;
       }
     }
 
@@ -957,10 +1073,17 @@ sh scripts/setup-mac-runner.sh</pre>
       try { await navigator.clipboard.writeText(cmd); toast('คัดลอกคำสั่ง Mac แล้ว'); }
       catch { toast('คัดลอกไม่สำเร็จ'); }
     };
+    $('btnCopyBikeIp').onclick = async () => {
+      try { await navigator.clipboard.writeText('http://192.168.3.1:8080'); toast('คัดลอก http://192.168.3.1:8080 แล้ว'); }
+      catch { toast('http://192.168.3.1:8080'); }
+    };
+    $('btnSpeedTest').onclick = runSpeedTest;
+    $('btnRunTools').onclick = () => { refreshAll(); checkPublicIp(); };
 
     if (location.hash === '#control') switchPage('control');
     updateTokenUI();
     refreshAll();
+    checkPublicIp();
     setupPolling();
   </script>
 </body>
