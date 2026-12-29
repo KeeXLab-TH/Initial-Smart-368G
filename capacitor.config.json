@@ -1,6 +1,6 @@
 {
-  "appId": "com.zt368g.studio",
-  "appName": "ZT 368G Studio",
+  "appId": "com.initial.smart368g",
+  "appName": "Initial SMART 368G",
   "webDir": "www",
   "server": {
     "cleartext": true,

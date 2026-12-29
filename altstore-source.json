@@ -1,30 +1,31 @@
 {
-  "name": "Initial Smart 368G",
-  "subtitle": "ZT 368G Studio for iOS",
+  "name": "Initial SMART 368G",
+  "subtitle": "Initial Automation LAB · iOS Companion",
   "description": "Offline-first dashboard background studio, color preset manager, and diagnostics tool for Zontes 368G.",
-  "identifier": "com.keexlab.zt368g.source",
+  "identifier": "com.initial.smart368g.source",
   "sourceURL": "https://raw.githubusercontent.com/KeeXLab-TH/Initial-Smart-368G/main/altstore-source.json",
   "apps": [
     {
-      "name": "ZT 368G Studio",
-      "bundleIdentifier": "com.zt368g.studio",
-      "developerName": "KeeXLab-TH",
+      "name": "Initial SMART 368G",
+      "bundleIdentifier": "com.initial.smart368g",
+      "developerName": "Initial Automation LAB",
       "subtitle": "Background Studio & Color Preset Manager",
       "localizedDescription": "Create 1280x720 RGB565 dashboard backgrounds, manage TOUR/SPORT color presets with WCAG contrast checks, and inspect bike diagnostics over local Wi-Fi (192.168.3.1:8080).",
-      "tintColor": "#3B82F6",
+      "iconURL": "https://raw.githubusercontent.com/KeeXLab-TH/Initial-Smart-368G/main/assets/icon.png",
+      "tintColor": "#0EA5E9",
       "category": "utilities",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.1.0",
           "date": "2026-12-29",
-          "localizedDescription": "Initial release with Background Studio, Color Preset Manager, Diagnostics, and GitHub auto-update checker.",
-          "downloadURL": "https://github.com/KeeXLab-TH/Initial-Smart-368G/releases/download/v1.0.0/ZT368GStudio-unsigned.ipa",
+          "localizedDescription": "Rebranded as Initial SMART 368G with official Initial Automation LAB logo and iOS app icon.",
+          "downloadURL": "https://github.com/KeeXLab-TH/Initial-Smart-368G/releases/download/v1.1.0/InitialSMART368G-unsigned.ipa",
           "size": 0
         }
       ],
       "appPermissions": {
         "privacy": {
-          "NSLocalNetworkUsageDescription": "Connect to your bike Wi-Fi at 192.168.3.1:8080.",
+          "NSLocalNetworkUsageDescription": "Allow Initial SMART 368G to connect to your bike Wi-Fi at 192.168.3.1:8080.",
           "NSBluetoothAlwaysUsageDescription": "Optional Bluetooth access for future motorcycle sensors."
         }
       }
