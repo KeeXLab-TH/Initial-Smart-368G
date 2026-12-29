@@ -208,22 +208,23 @@ jobs:
           path: InitialSMART368G-unsigned.ipa
           retention-days: 30
 
-      - name: Publish GitHub Release & AltStore Source
+      - name: Publish GitHub Release
         if: steps.ver.outputs.do_release == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Initial SMART 368G ${{ steps.ver.outputs.tag }}
+          body: Automated iOS IPA build (${{ steps.ver.outputs.tag }}) with Initial Automation LAB branding. Install via AltStore, SideStore, or Sideloadly.
+          files: InitialSMART368G-unsigned.ipa
+
+      - name: Update AltStore Source
+        if: steps.ver.outputs.do_release == 'true'
         run: |
           TAG="${{ steps.ver.outputs.tag }}"
           VER="${{ steps.ver.outputs.version }}"
           SIZE=$(stat -f%z InitialSMART368G-unsigned.ipa)
           DATE=$(date -u +"%Y-%m-%d")
           DL_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/InitialSMART368G-unsigned.ipa"
-
-          gh release view "$TAG" >/dev/null 2>&1 \
-            && gh release upload "$TAG" InitialSMART368G-unsigned.ipa --clobber \
-            || gh release create "$TAG" InitialSMART368G-unsigned.ipa \
-                --title "Initial SMART 368G ${TAG}" \
-                --notes "Automated iOS IPA build (${TAG}) with Initial Automation LAB branding. Install via AltStore, SideStore, or Sideloadly."
 
           node -e "
             const fs = require('fs');
