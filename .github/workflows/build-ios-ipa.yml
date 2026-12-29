@@ -103,15 +103,6 @@ jobs:
           echo "Using pod: $POD_BIN"
           (cd ios/App && "$POD_BIN" install)
 
-          # Ensure shared scheme exists inside xcworkspace
-          mkdir -p ios/App/App.xcodeproj/xcshareddata/xcschemes
-          if [ ! -f "ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme" ]; then
-            FOUND=$(find ios/App -name "*.xcscheme" 2>/dev/null | head -n 1 || true)
-            if [ -n "$FOUND" ]; then
-              cp "$FOUND" ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme
-            fi
-          fi
-
       - name: Generate iOS AppIcon from assets/icon.png
         run: |
           ICON_SRC="assets/icon.png"
@@ -192,6 +183,7 @@ jobs:
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData \
             IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             CODE_SIGNING_ALLOWED=NO \
