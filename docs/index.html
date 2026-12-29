@@ -3,82 +3,564 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#080b10">
+  <meta name="theme-color" content="#f4f8fc">
   <title>Initial SMART 368G · Control Panel</title>
   <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/KeeXLab-TH/Initial-Smart-368G/main/assets/icon.png">
   <style>
-    :root{--bg:#080b10;--s1:#111620;--s2:#171d2a;--line:#252f42;--tx:#eef2f7;--mu:#94a3b8;--ac:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--r:14px}
-    *{box-sizing:border-box}
-    body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans Thai",sans-serif}
-    main{max-width:920px;margin:0 auto;padding:20px 16px 56px}
-    header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
-    .brand{display:flex;align-items:center;gap:12px}
-    .brand img{width:48px;height:48px;border-radius:12px;background:#fff;padding:2px;object-fit:contain}
-    .brand h1{margin:0;font-size:20px;line-height:1.2}
-    .brand small{color:var(--mu);font-size:12.5px}
-    .card{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-top:16px}
-    .card h2{margin:0 0 6px;font-size:17px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-    .desc{margin:0 0 12px;font-size:13.5px;color:var(--mu)}
-    .hero{background:linear-gradient(135deg,#10203b,#111620);border-color:rgba(59,130,246,.45)}
-    .steps{display:flex;flex-direction:column;gap:12px}
-    .step{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:12px;background:var(--s2);border:1px solid var(--line)}
-    .num{flex:none;width:28px;height:28px;border-radius:50%;background:var(--ac);color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center}
-    .step-body{flex:1;min-width:0}
-    .step-body strong{display:block;font-size:14.5px;margin-bottom:2px}
-    .step-body p{margin:0;font-size:13px;color:var(--mu)}
-    label{display:block;font-size:12.5px;color:var(--mu);margin:10px 0 4px}
-    input,select{width:100%;background:var(--s2);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit}
-    .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
-    .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--s2);color:var(--tx);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:none}
-    .btn.p{background:var(--ac);border-color:var(--ac);color:#fff}
-    .btn.ok{background:#16a34a;border-color:#16a34a;color:#fff}
-    .btn.sm{min-height:33px;padding:0 11px;font-size:12.5px}
-    .btn:disabled{opacity:.5;cursor:not-allowed}
-    .tag{font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;border:1px solid var(--line);background:var(--s2);color:var(--mu)}
-    .tag.ok{color:#86efac;border-color:rgba(34,197,94,.4);background:rgba(34,197,94,.12)}
-    .tag.warn{color:#fde68a;border-color:rgba(245,158,11,.4);background:rgba(245,158,11,.12)}
-    .tag.bad{color:#fecaca;border-color:rgba(239,68,68,.4);background:rgba(239,68,68,.12)}
-    .list{display:flex;flex-direction:column;gap:8px}
-    .item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:var(--s2);border:1px solid var(--line);flex-wrap:wrap}
-    .item strong{display:block;font-size:14px}
-    .item small{color:var(--mu);font-size:12px}
-    code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
-    pre{margin:8px 0 0;background:#0a0e16;border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow:auto;white-space:pre-wrap;word-break:break-word}
-    .grid2{display:grid;grid-template-columns:1fr;gap:12px}
-    @media(min-width:700px){.grid2{grid-template-columns:1fr 1fr}}
-    .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);background:#1e293b;color:#fff;padding:10px 18px;border-radius:99px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;border:1px solid rgba(255,255,255,.15)}
-    .toast.show{opacity:1;transform:translate(-50%,0)}
+    :root {
+      --bg: #f4f8fc;
+      --surface: #ffffff;
+      --surface-soft: #f8fbff;
+      --navy: #0b2b59;
+      --blue: #0088f5;
+      --blue-dark: #006fd1;
+      --blue-soft: #e8f4ff;
+      --orange: #f98c12;
+      --orange-dark: #e07600;
+      --orange-soft: #fff4e6;
+      --text: #0f2544;
+      --muted: #5c708e;
+      --line: #e2ebf5;
+      --ok: #10b981;
+      --ok-soft: #e7f9f2;
+      --ok-text: #047857;
+      --warn-soft: #fff7e6;
+      --warn-text: #b45309;
+      --bad: #ef4444;
+      --bad-soft: #fef0f0;
+      --bad-text: #b91c1c;
+      --shadow-sm: 0 2px 10px rgba(11, 43, 89, 0.04);
+      --shadow-md: 0 12px 32px rgba(11, 43, 89, 0.08);
+      --r: 20px;
+      --r-sm: 12px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 12% 0%, rgba(0, 136, 245, 0.11), transparent 36%),
+        radial-gradient(circle at 92% 8%, rgba(249, 140, 18, 0.10), transparent 32%),
+        var(--bg);
+      font: 15px/1.55 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", "Tahoma", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 24px 18px 64px;
+    }
+
+    /* Header */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 16px;
+      margin-bottom: 20px;
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: var(--shadow-sm);
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand img {
+      width: 50px;
+      height: 50px;
+      border-radius: 14px;
+      background: #fff;
+      padding: 3px;
+      object-fit: contain;
+      border: 1px solid var(--line);
+      box-shadow: 0 4px 14px rgba(0, 136, 245, 0.14);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--navy);
+      letter-spacing: -0.01em;
+      line-height: 1.15;
+    }
+
+    .brand h1 span {
+      color: var(--blue);
+    }
+
+    .brand small {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      margin-top: 2px;
+    }
+
+    .brand small b {
+      color: var(--orange);
+      font-weight: 700;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r);
+      padding: 22px;
+      margin-top: 18px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .card h2 {
+      margin: 0 0 6px;
+      font-size: 18px;
+      font-weight: 750;
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .desc {
+      margin: 0 0 16px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* Hero */
+    .hero {
+      position: relative;
+      overflow: hidden;
+      margin-top: 0;
+      padding: 28px 24px;
+      background: linear-gradient(135deg, #ffffff 0%, #f0f7ff 60%, #fff7ec 100%);
+      border: 1px solid #d5e6fa;
+      box-shadow: var(--shadow-md);
+    }
+
+    .hero::after {
+      content: "";
+      position: absolute;
+      right: -50px;
+      bottom: -70px;
+      width: 240px;
+      height: 240px;
+      border-radius: 50%;
+      border: 22px solid rgba(249, 140, 18, 0.14);
+      pointer-events: none;
+    }
+
+    .hero-grid {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .hero-copy {
+      flex: 1 1 360px;
+    }
+
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px;
+      margin-bottom: 10px;
+      border-radius: 99px;
+      background: var(--blue-soft);
+      color: var(--blue-dark);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .hero-copy h2 {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--navy);
+      margin-bottom: 6px;
+    }
+
+    .hero-logo {
+      width: 112px;
+      height: 112px;
+      border-radius: 26px;
+      background: #fff;
+      padding: 8px;
+      object-fit: contain;
+      border: 1px solid var(--line);
+      box-shadow: 0 12px 28px rgba(11, 43, 89, 0.12);
+      flex: none;
+    }
+
+    @media (max-width: 600px) {
+      .hero-logo { display: none; }
+      .hero { padding: 22px 18px; }
+    }
+
+    /* Steps */
+    .steps {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .step {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      padding: 15px 16px;
+      border-radius: 16px;
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .step:hover {
+      border-color: #bcd9fa;
+      box-shadow: 0 6px 18px rgba(0, 136, 245, 0.06);
+    }
+
+    .num {
+      flex: none;
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--blue), #29a3ff);
+      color: #fff;
+      font-weight: 800;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 10px rgba(0, 136, 245, 0.28);
+    }
+
+    .step.orange .num {
+      background: linear-gradient(135deg, var(--orange), #ffb04a);
+      box-shadow: 0 4px 10px rgba(249, 140, 18, 0.30);
+    }
+
+    .step-body {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .step-body strong {
+      display: block;
+      font-size: 15px;
+      color: var(--navy);
+      margin-bottom: 3px;
+    }
+
+    .step-body p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Inputs */
+    label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--navy);
+      margin: 12px 0 5px;
+    }
+
+    input, select {
+      width: 100%;
+      background: var(--surface-soft);
+      color: var(--text);
+      border: 1.5px solid var(--line);
+      border-radius: var(--r-sm);
+      padding: 10px 13px;
+      font: inherit;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    input:focus, select:focus {
+      background: #fff;
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(0, 136, 245, 0.14);
+    }
+
+    /* Buttons */
+    .row {
+      display: flex;
+      gap: 9px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+      align-items: center;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 42px;
+      padding: 0 16px;
+      border: 1.5px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--navy);
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      transition: transform 0.12s, background 0.15s, border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .btn:hover {
+      background: var(--surface-soft);
+      border-color: #c5d9ef;
+      transform: translateY(-1px);
+    }
+
+    .btn:active {
+      transform: translateY(0);
+    }
+
+    .btn.p {
+      background: linear-gradient(135deg, var(--blue), #1697ff);
+      border-color: transparent;
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(0, 136, 245, 0.28);
+    }
+
+    .btn.p:hover {
+      background: linear-gradient(135deg, var(--blue-dark), var(--blue));
+      box-shadow: 0 8px 20px rgba(0, 136, 245, 0.34);
+    }
+
+    .btn.orange {
+      background: linear-gradient(135deg, var(--orange), #ffab3d);
+      border-color: transparent;
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(249, 140, 18, 0.30);
+    }
+
+    .btn.orange:hover {
+      background: linear-gradient(135deg, var(--orange-dark), var(--orange));
+    }
+
+    .btn.sm {
+      min-height: 34px;
+      padding: 0 12px;
+      font-size: 12.5px;
+      border-radius: 10px;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* Tags */
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 99px;
+      border: 1px solid var(--line);
+      background: var(--surface-soft);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .tag.ok {
+      color: var(--ok-text);
+      border-color: #b7eed8;
+      background: var(--ok-soft);
+    }
+
+    .tag.warn {
+      color: var(--warn-text);
+      border-color: #fde1a9;
+      background: var(--warn-soft);
+    }
+
+    .tag.bad {
+      color: var(--bad-text);
+      border-color: #fecaca;
+      background: var(--bad-soft);
+    }
+
+    .tag.blue {
+      color: var(--blue-dark);
+      border-color: #bfe0fd;
+      background: var(--blue-soft);
+    }
+
+    /* Lists */
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 15px;
+      border-radius: 14px;
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+
+    .item strong {
+      display: block;
+      font-size: 14px;
+      color: var(--navy);
+    }
+
+    .item small {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    /* Code */
+    code, pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    code {
+      background: var(--blue-soft);
+      color: var(--navy);
+      padding: 1px 6px;
+      border-radius: 6px;
+    }
+
+    pre {
+      margin: 10px 0 0;
+      background: var(--navy);
+      color: #e6f1ff;
+      border-radius: 12px;
+      padding: 13px 14px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    @media (min-width: 700px) {
+      .grid2 { grid-template-columns: 1fr 1fr; }
+    }
+
+    /* Footer */
+    footer {
+      text-align: center;
+      margin-top: 28px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    footer b {
+      color: var(--navy);
+    }
+
+    footer span {
+      color: var(--orange);
+      font-weight: 700;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 26px;
+      z-index: 50;
+      transform: translate(-50%, 16px);
+      background: var(--navy);
+      color: #fff;
+      padding: 11px 20px;
+      border-radius: 99px;
+      font-size: 13.5px;
+      font-weight: 600;
+      box-shadow: 0 10px 26px rgba(11, 43, 89, 0.25);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
   </style>
 </head>
 <body>
   <main>
     <header>
       <div class="brand">
-        <img src="https://raw.githubusercontent.com/KeeXLab-TH/Initial-Smart-368G/main/assets/icon.png" alt="Logo">
+        <img src="https://raw.githubusercontent.com/KeeXLab-TH/Initial-Smart-368G/main/assets/icon.png" alt="Initial Automation LAB">
         <div>
-          <h1>Initial SMART 368G</h1>
-          <small>หน้าควบคุมการสร้างแอป (iOS .ipa) · ดาวน์โหลด &amp; อัปเดต</small>
+          <h1>Initial <span>SMART</span> 368G</h1>
+          <small>Initial Automation <b>LAB</b> · Control Panel</small>
         </div>
       </div>
       <div class="row" style="margin:0">
-        <button class="btn sm" id="btnRefresh" type="button">รีเฟรช</button>
+        <button class="btn sm" id="btnRefresh" type="button">↻ รีเฟรช</button>
         <a class="btn sm" href="https://github.com/KeeXLab-TH/Initial-Smart-368G" target="_blank" rel="noopener">GitHub Repo</a>
       </div>
     </header>
 
-    <!-- HERO: Download latest IPA -->
-    <section class="card hero" style="margin-top:0">
-      <h2>โหลดแอปลง iPhone เลย <span class="tag ok" id="latestVerTag">กำลังเช็ก...</span></h2>
-      <p class="desc">ไฟล์ <code>.ipa</code> คือไฟล์ติดตั้งแอป iPhone (เหมือน <code>.apk</code> ของ Android) โหลดไปติดตั้งผ่านโปรแกรม <b>Sideloadly</b> หรือ <b>AltStore</b> บน Windows ได้เลย</p>
-      <div class="row" style="margin-top:0">
-        <a class="btn ok" id="btnDownloadLatest" href="https://github.com/KeeXLab-TH/Initial-Smart-368G/releases" target="_blank" rel="noopener">⬇ ดาวน์โหลด .ipa ล่าสุด</a>
-        <button class="btn" id="btnCopyAlt" type="button">คัดลอกลิงก์ AltStore Source</button>
+    <!-- HERO -->
+    <section class="card hero">
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <div class="hero-eyebrow">⚡ พร้อมติดตั้งบน iPhone · <span id="latestVerTag">กำลังเช็ก...</span></div>
+          <h2>โหลดแอป Initial SMART 368G</h2>
+          <p class="desc" style="margin-bottom:16px">ไฟล์ <code>.ipa</code> คือไฟล์ติดตั้งแอป iPhone (เหมือน <code>.apk</code> ของ Android) สามารถดาวน์โหลดไปติดตั้งผ่าน <b>Sideloadly</b> หรือ <b>AltStore</b> บน Windows ได้ทันที</p>
+          <div class="row" style="margin-top:0">
+            <a class="btn orange" id="btnDownloadLatest" href="https://github.com/KeeXLab-TH/Initial-Smart-368G/releases" target="_blank" rel="noopener">⬇ ดาวน์โหลด .ipa ล่าสุด</a>
+            <button class="btn" id="btnCopyAlt" type="button">คัดลอกลิงก์ AltStore Source</button>
+          </div>
+        </div>
+        <img class="hero-logo" src="https://raw.githubusercontent.com/KeeXLab-TH/Initial-Smart-368G/main/assets/icon.png" alt="Initial Automation LAB Logo">
       </div>
     </section>
 
-    <!-- EASY STEP-BY-STEP FOR MAC M1 -->
+    <!-- MAC M1 SETUP -->
     <section class="card">
-      <h2>เชื่อม MacBook Air M1 มาช่วย Build (ทำครั้งเดียว · เร็ว ~30-60 วิ)</h2>
+      <h2>
+        เชื่อม MacBook Air M1 มาช่วย Build
+        <span class="tag blue">ทำครั้งเดียว · เร็ว ~30-60 วิ</span>
+      </h2>
       <p class="desc"><b>Runner</b> คือโปรแกรมเล็กๆ ที่ติดไว้บน Mac เพื่อรับคำสั่งจาก GitHub มา Build แอปให้เราแทนเซิร์ฟเวอร์คลาวด์ (ฟรี ไม่ต้องรอคิว)</p>
 
       <div class="steps">
@@ -97,7 +579,7 @@
           <div class="num">2</div>
           <div class="step-body">
             <strong>เปิดแอป Terminal บน Mac แล้ววางคำสั่งนี้</strong>
-            <p>กดปุ่มคัดลอกแล้วนำไปวางใน Terminal ของ MacBook Air M1 จากนั้นกด <b>Enter</b> (มันจะโหลดโค้ดและตัว Runner ให้เอง)</p>
+            <p>กดปุ่มคัดลอกด้านล่างแล้วนำไปวางใน Terminal ของ MacBook Air M1 จากนั้นกด <b>Enter</b></p>
             <pre id="macCmdBox">git clone https://github.com/KeeXLab-TH/Initial-Smart-368G.git 2&gt;/dev/null || (cd Initial-Smart-368G &amp;&amp; git pull)
 cd Initial-Smart-368G
 sh scripts/setup-mac-runner.sh</pre>
@@ -107,23 +589,32 @@ sh scripts/setup-mac-runner.sh</pre>
           </div>
         </div>
 
-        <div class="step">
+        <div class="step orange">
           <div class="num">3</div>
           <div class="step-body">
             <strong>วาง Token ที่คัดลอกมา → กด Enter</strong>
-            <p>พอใน Terminal ขึ้นข้อความ <code>Paste runner TOKEN here:</code> ให้กด <code>Cmd + V</code> เพื่อวาง Token แล้วกด Enter — เสร็จแล้วปิดหน้าต่าง Terminal ได้เลย! โปรแกรมจะทำงานเบื้องหลังให้เอง</p>
+            <p>พอขึ้นข้อความ <code>Paste runner TOKEN here:</code> ให้กด <code>Cmd + V</code> เพื่อวาง Token แล้วกด Enter — เสร็จแล้วปิด Terminal ได้เลย โปรแกรมจะทำงานเบื้องหลังให้เอง</p>
           </div>
         </div>
       </div>
 
-      <div class="list" id="runnerBox" style="margin-top:12px">
-        <div class="item"><div><strong>สถานะ Runner:</strong><small>ใส่ GitHub Token ด้านล่างถ้าต้องการเช็กสถานะสดตรงนี้</small></div></div>
+      <div class="list" id="runnerBox" style="margin-top:14px">
+        <div class="item">
+          <div>
+            <strong>สถานะ Runner</strong>
+            <small>ใส่ GitHub Token ด้านล่างถ้าต้องการเช็กสถานะสดตรงนี้</small>
+          </div>
+          <span class="tag">ไม่ได้เช็ก</span>
+        </div>
       </div>
     </section>
 
     <!-- MANUAL TRIGGER -->
     <section class="card">
-      <h2>สั่ง Build ใหม่จากหน้าเว็บนี้ (ไม่บังคับ) <span class="tag" id="tokenState">ยังไม่ใส่ Token</span></h2>
+      <h2>
+        สั่ง Build ใหม่จากหน้าเว็บนี้ (ไม่บังคับ)
+        <span class="tag" id="tokenState">ยังไม่ใส่ Token</span>
+      </h2>
       <p class="desc"><b>GitHub Token (PAT)</b> คือกุญแจอนุญาตให้หน้าเว็บนี้กดสั่ง Build แทนคุณ (เก็บไว้ในเบราว์เซอร์เครื่องนี้เท่านั้น) · <i>ถ้าไม่อยากใส่ ทุกครั้งที่ push โค้ด GitHub จะ Build ให้อยู่แล้วครับ</i></p>
 
       <div class="grid2">
@@ -151,8 +642,15 @@ sh scripts/setup-mac-runner.sh</pre>
 
     <!-- RUNS -->
     <section class="card">
-      <h2>ประวัติการ Build ล่าสุด <span class="tag">อัปเดตทุก 10 วิ</span></h2>
-      <p class="desc"><span class="tag ok">success</span> = เสร็จพร้อมโหลด · <span class="tag warn">in_progress</span> = กำลัง Build · <span class="tag bad">failure</span> = กด <b>ดู Log</b> เพื่อดูสาเหตุ</p>
+      <h2>
+        ประวัติการ Build ล่าสุด
+        <span class="tag blue">อัปเดตทุก 10 วิ</span>
+      </h2>
+      <p class="desc">
+        <span class="tag ok">success</span> เสร็จพร้อมโหลด &nbsp;
+        <span class="tag warn">in_progress</span> กำลัง Build &nbsp;
+        <span class="tag bad">failure</span> กด <b>ดู Log</b> เพื่อดูสาเหตุ
+      </p>
       <div id="runsList" class="list"><div class="item"><small>กำลังโหลด...</small></div></div>
     </section>
 
@@ -161,6 +659,10 @@ sh scripts/setup-mac-runner.sh</pre>
       <h2>เวอร์ชันทั้งหมด (Releases)</h2>
       <div id="releasesList" class="list"><div class="item"><small>กำลังโหลด...</small></div></div>
     </section>
+
+    <footer>
+      <b>Initial Automation</b> <span>LAB</span> · Built for Zontes 368G Companion Tooling
+    </footer>
   </main>
 
   <div class="toast" id="toast"></div>
@@ -237,7 +739,7 @@ sh scripts/setup-mac-runner.sh</pre>
         }
         const first = list[0];
         const firstIpa = (first.assets || []).find((a) => String(a.name || '').toLowerCase().endsWith('.ipa'));
-        $('latestVerTag').textContent = first.tag_name;
+        $('latestVerTag').textContent = 'เวอร์ชัน ' + first.tag_name;
         if (firstIpa) $('btnDownloadLatest').href = firstIpa.browser_download_url;
 
         box.innerHTML = list.map((rel) => {
@@ -248,7 +750,7 @@ sh scripts/setup-mac-runner.sh</pre>
               <small>${rel.tag_name} · ${new Date(rel.published_at || rel.created_at).toLocaleString()}</small>
             </div>
             <div class="row" style="margin:0">
-              ${ipa ? `<a class="btn ok sm" href="${ipa.browser_download_url}">⬇ .ipa</a>` : ''}
+              ${ipa ? `<a class="btn orange sm" href="${ipa.browser_download_url}">⬇ .ipa</a>` : ''}
               <a class="btn sm" href="${rel.html_url}" target="_blank" rel="noopener">รายละเอียด</a>
             </div>
           </div>`;
@@ -261,7 +763,7 @@ sh scripts/setup-mac-runner.sh</pre>
     async function loadRunners() {
       const box = $('runnerBox');
       if (!getToken()) {
-        box.innerHTML = '<div class="item"><div><strong>สถานะ Runner:</strong><small>ใส่ GitHub Token ด้านล่างถ้าต้องการเช็กสถานะสดตรงนี้</small></div><span class="tag">ไม่ได้เช็ก</span></div>';
+        box.innerHTML = '<div class="item"><div><strong>สถานะ Runner</strong><small>ใส่ GitHub Token ด้านล่างถ้าต้องการเช็กสถานะสดตรงนี้</small></div><span class="tag">ไม่ได้เช็ก</span></div>';
         return;
       }
       try {
