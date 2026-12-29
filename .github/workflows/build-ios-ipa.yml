@@ -20,6 +20,11 @@ on:
     branches:
       - main
       - master
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'scripts/setup-mac-runner.sh'
+      - 'altstore-source.json'
     tags:
       - 'v*'
 
