@@ -89,12 +89,22 @@
         </div>
         <div class="row">
           <button class="btn sm" id="btnCopyAlt" type="button">คัดลอก AltStore Source URL</button>
-          <a class="btn sm" href="https://github.com/KeeXLab-TH/Initial-Smart-368G/settings/actions/runners/new" target="_blank" rel="noopener">หน้าเพิ่ม Runner</a>
+          <a class="btn p sm" href="https://github.com/KeeXLab-TH/Initial-Smart-368G/settings/actions/runners/new?arch=arm64&amp;os=osx" target="_blank" rel="noopener">1. เปิดหน้าเอา Token (macOS ARM64)</a>
         </div>
-        <p class="hint">คำสั่งติดตั้ง Runner บน MacBook Air M1 (รันครั้งเดียว):</p>
-        <pre>git clone https://github.com/KeeXLab-TH/Initial-Smart-368G.git
+        <div class="setup-steps" style="margin-top:12px">
+          <p class="hint" style="margin:0 0 6px"><strong>ขั้นตอนติดตั้ง MacBook Air M1 (ทำครั้งเดียว · เลือก ARM64 ให้แล้ว):</strong></p>
+          <p class="hint" style="margin:0 0 6px">1) กดปุ่ม <b>เปิดหน้าเอา Token (macOS ARM64)</b> ด้านบน → คัดลอกตัวอักษรหลังคำว่า <code>--token</code></p>
+          <p class="hint" style="margin:0 0 6px">2) เปิดแอป <b>Terminal</b> บน Mac → กดปุ่มคัดลอกคำสั่งด้านล่างไปวางแล้วกด Enter:</p>
+          <pre id="macCmdBox">xcode-select --install 2&gt;/dev/null || true
+git clone https://github.com/KeeXLab-TH/Initial-Smart-368G.git 2&gt;/dev/null || (cd Initial-Smart-368G &amp;&amp; git pull)
 cd Initial-Smart-368G
 sh scripts/setup-mac-runner.sh</pre>
+          <div class="row" style="margin-top:8px">
+            <button class="btn sm" id="btnCopyMacCmd" type="button">คัดลอกคำสั่ง Mac</button>
+            <button class="btn sm" id="btnCopyCloneUrl" type="button">คัดลอกลิงก์ Repo</button>
+          </div>
+          <p class="hint">3) พอขึ้น <code>Paste runner TOKEN here:</code> ให้วาง Token ที่คัดลอกมา → กด Enter<br>4) เสร็จแล้วสถานะด้านบนจะเปลี่ยนเป็น <span class="tag ok">online</span> พร้อมสั่ง Build จากหน้านี้ได้เลย!</p>
+        </div>
       </div>
     </div>
 
@@ -268,6 +278,16 @@ sh scripts/setup-mac-runner.sh</pre>
     $('btnCopyAlt').onclick = async () => {
       try { await navigator.clipboard.writeText(ALT_URL); toast('คัดลอก AltStore Source URL แล้ว'); }
       catch { toast(ALT_URL); }
+    };
+    $('btnCopyMacCmd').onclick = async () => {
+      const cmd = $('macCmdBox').textContent;
+      try { await navigator.clipboard.writeText(cmd); toast('คัดลอกคำสั่งติดตั้ง Mac M1 แล้ว'); }
+      catch { toast('คัดลอกไม่สำเร็จ'); }
+    };
+    $('btnCopyCloneUrl').onclick = async () => {
+      const u = `https://github.com/${REPO}.git`;
+      try { await navigator.clipboard.writeText(u); toast('คัดลอกลิงก์ Repo แล้ว'); }
+      catch { toast(u); }
     };
 
     updateTokenUI();
