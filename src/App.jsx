@@ -1096,6 +1096,15 @@ export default function App() {
                 turnSignal={turnSignal} camView={camView} camEnabled={camEnabled} blinkOn={blinkOn}
               />
 
+              <div className="cam-quick-bar">
+                <button className={`btn ${turnSignal === 'l' ? 'btn-orange' : ''}`} onClick={() => setTurnSignal(turnSignal === 'l' ? 'off' : 'l')}>◄ ไฟเลี้ยวซ้าย</button>
+                <button className={`btn ${turnSignal === 'off' ? 'btn-navy' : ''}`} onClick={() => setTurnSignal('off')}>ปิดไฟเลี้ยว</button>
+                <button className={`btn ${turnSignal === 'r' ? 'btn-orange' : ''}`} onClick={() => setTurnSignal(turnSignal === 'r' ? 'off' : 'r')}>ไฟเลี้ยวขวา ►</button>
+                <button className={`btn ${camView === 'frame' ? 'btn-blue' : 'btn-navy'}`} onClick={() => setCamView(camView === 'frame' ? 'full' : 'frame')}>
+                  กล้อง: {camView === 'frame' ? 'กรอบกลาง' : 'เต็มจอ'}
+                </button>
+              </div>
+
               <div className="metrics-strip">
                 <div className="metric"><code>{'{spd}'}</code><b>{telemetry.spd} km/h</b></div>
                 <div className="metric"><code>{'{rpm}'}</code><b>{telemetry.rpm} rpm</b></div>

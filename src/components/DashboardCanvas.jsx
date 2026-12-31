@@ -364,8 +364,34 @@ export default function DashboardCanvas({
         ctx.fillText(`${telemetry.batt} V · ${telemetry.cool} °C · ${telemetry.range} km`, 640, 375);
         ctx.restore();
       }
-      // Simulated Turn-Signal Rear Camera Overlay (matches Zontes 368G rearcam: full / frame)
-      if (camEnabled && turnSignal !== 'off' && screen === 'ride') {
+      // Always show a subtle indicator arrow on themes without op_4 rows when turn signal is active
+      if (turnSignal !== 'off' && screen === 'ride') {
+        const hasOp4 = themeSpec && Array.isArray(themeSpec.rows) && themeSpec.rows.some((r) => r.kind === 'op_4');
+        if (!hasOp4 && blinkOn) {
+          ctx.save();
+          ctx.fillStyle = '#22c55e';
+          const isLeft = turnSignal === 'l';
+          const ax = isLeft ? 48 : W - 110;
+          const ay = 20;
+          const my = ay + 24;
+          ctx.beginPath();
+          if (isLeft) {
+            ctx.moveTo(ax, my); ctx.lineTo(ax + 26, ay); ctx.lineTo(ax + 26, ay + 12);
+            ctx.lineTo(ax + 62, ay + 12); ctx.lineTo(ax + 62, ay + 36);
+            ctx.lineTo(ax + 26, ay + 36); ctx.lineTo(ax + 26, ay + 48);
+          } else {
+            ctx.moveTo(ax + 62, my); ctx.lineTo(ax + 36, ay); ctx.lineTo(ax + 36, ay + 12);
+            ctx.lineTo(ax, ay + 12); ctx.lineTo(ax, ay + 36);
+            ctx.lineTo(ax + 36, ay + 36); ctx.lineTo(ax + 36, ay + 48);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Simulated Turn-Signal Rear Camera Overlay (works on ALL themes, matches Zontes 368G rearcam: full / frame)
+      if (camEnabled && turnSignal !== 'off' && (screen === 'ride' || screen === 'stop')) {
         const isFull = camView === 'full';
         const rx = isFull ? 0 : 280;
         const ry = isFull ? 0 : 88;
