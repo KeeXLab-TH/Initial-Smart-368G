@@ -118,6 +118,9 @@ jobs:
           # Adopt UIScene lifecycle (required by iOS 27.3 / Xcode 27.3 to avoid SIGTRAP crash on launch)
           /usr/libexec/PlistBuddy -c "Delete :UIApplicationSceneManifest" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :UIUserInterfaceStyle string Light" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :UIUserInterfaceStyle Light" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :UISupportedInterfaceOrientations" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationPortrait" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest dict" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UIApplicationSupportsMultipleScenes bool false" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UISceneConfigurations dict" "$PLIST"
