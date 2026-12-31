@@ -992,6 +992,30 @@ input[type="range"] { width: 100%; height: 22px; accent-color: var(--blue); curs
   font-size: 12.5px; color: var(--navy);
 }
 .err-hint a { color: var(--blue); font-weight: 700; }
+.mac-mini-guide {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--navy);
+}
+.mac-mini-guide ol {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--navy-muted);
+}
+.mac-mini-guide code {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1px 5px;
+  color: var(--navy);
+  font-size: 11px;
+}
 .compile-targets {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

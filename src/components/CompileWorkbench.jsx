@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
 const REPO = 'KeeXLab-TH/Initial-Zontes-SMART';
-const MAC_URL_KEY = 'izs_mac_builder_url';
 const GH_TOKEN_KEY = 'izs_gh_pat';
 
 function statusMeta(run) {
@@ -41,21 +40,21 @@ function timeAgo(iso) {
 }
 
 export default function CompileWorkbench({ onNotify }) {
-  const [macUrl, setMacUrl] = useState(() => {
-    try { return localStorage.getItem(MAC_URL_KEY) || 'http://192.168.1.50:9090'; } catch { return 'http://192.168.1.50:9090'; }
-  });
-  const [macStatus, setMacStatus] = useState({ ok: false, text: 'ยังไม่เชื่อมต่อ MacBook', stage: '' });
-  const [version, setVersion] = useState('v1.4.1');
-  const [notes, setNotes] = useState('อัปเดตและคอมไพล์จาก MacBook');
-  const [target, setTarget] = useState('all'); // 'all' | 'ipa' | 'ota'
-  const [building, setBuilding] = useState(false);
-  const [macLog, setMacLog] = useState('พร้อมสั่งคอมไพล์บน MacBook และอัปโหลดเข้า GitHub Release...');
-
-  // GitHub Actions live monitor
   const [ghToken, setGhToken] = useState(() => {
     try { return localStorage.getItem(GH_TOKEN_KEY) || ''; } catch { return ''; }
   });
   const [showToken, setShowToken] = useState(false);
+  const [version, setVersion] = useState('v1.4.1');
+  const [notes, setNotes] = useState('บิลด์จาก MacBook Air M1');
+  const [runnerMode, setRunnerMode] = useState('self-hosted'); // 'self-hosted' | 'github'
+  const [dispatching, setDispatching] = useState(false);
+  const [dispatchLog, setDispatchLog] = useState('ใส่ GitHub Token แล้วเลือก MacBook Air M1 เพื่อสั่งบิลด์ได้จากทุกที่ทั่วโลก (ไม่ต้องวง LAN)...');
+
+  // MacBook Self-Hosted Runners status (from GitHub API)
+  const [runners, setRunners] = useState([]);
+  const [runnerErr, setRunnerErr] = useState('');
+
+  // GitHub Actions live monitor
   const [runs, setRuns] = useState([]);
   const [runsLoading, setRunsLoading] = useState(false);
   const [runsErr, setRunsErr] = useState('');
@@ -63,11 +62,6 @@ export default function CompileWorkbench({ onNotify }) {
   const [expandedRunId, setExpandedRunId] = useState(null);
   const [jobsByRun, setJobsByRun] = useState({});
   const [loadingJobsId, setLoadingJobsId] = useState(null);
-
-  function saveMacUrl(v) {
-    setMacUrl(v);
-    try { localStorage.setItem(MAC_URL_KEY, v); } catch {}
-  }
 
   function saveGhToken(v) {
     setGhToken(v);
@@ -82,58 +76,30 @@ export default function CompileWorkbench({ onNotify }) {
 
   function logLine(msg) {
     const ts = new Date().toLocaleTimeString('th-TH', { hour12: false });
-    setMacLog((p) => `${p}\n[${ts}] ${msg}`);
+    setDispatchLog((p) => `${p}\n[${ts}] ${msg}`);
   }
 
-  async function pingMacBook(silent = false) {
-    const base = macUrl.replace(/\/+$/, '');
-    try {
-      const ctrl = new AbortController();
-      const tm = setTimeout(() => ctrl.abort(), 3000);
-      const r = await fetch(`${base}/status`, { cache: 'no-store', signal: ctrl.signal });
-      clearTimeout(tm);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j = await r.json().catch(() => ({}));
-      setMacStatus({ ok: true, text: `ออนไลน์ · ${j.host || 'MacBook'}`, stage: j.stage || '' });
-      if (!silent) {
-        logLine(`✓ MacBook พร้อม (${j.xcode || 'Xcode'})`);
-        onNotify?.('เชื่อมต่อ MacBook แล้ว');
-      }
-    } catch {
-      setMacStatus({ ok: false, text: 'ออฟไลน์', stage: '' });
-      if (!silent) {
-        logLine(`⚠ ติดต่อ ${base} ไม่ได้ — รันบน MacBook: node scripts/mac_build_server.js`);
-        onNotify?.('ยังไม่พบ MacBook Build Server', 'warn');
-      }
-    }
-  }
-
-  async function startMacRelease() {
-    const cleanVer = version.trim().startsWith('v') ? version.trim() : `v${version.trim()}`;
-    if (!/^v\d+\.\d+\.\d+/.test(cleanVer)) {
-      onNotify?.('กรุณาใส่เวอร์ชัน เช่น v1.4.1', 'warn');
+  async function loadRunners() {
+    if (!ghToken.trim()) {
+      setRunners([]);
+      setRunnerErr('');
       return;
     }
-    setVersion(cleanVer);
-    const base = macUrl.replace(/\/+$/, '');
-    setBuilding(true);
-    logLine(`→ สั่ง MacBook คอมไพล์ (${target.toUpperCase()}) และส่งขึ้น Release ${cleanVer}...`);
     try {
-      const r = await fetch(`${base}/release`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: cleanVer, notes: notes.trim(), target }),
+      const r = await fetch(`https://api.github.com/repos/${REPO}/actions/runners`, {
+        headers: ghHeaders(),
+        cache: 'no-store',
       });
-      const txt = await r.text();
-      if (!r.ok) throw new Error(`HTTP ${r.status}: ${txt}`);
-      logLine(`✓ ส่งเข้า GitHub Release ${cleanVer} สำเร็จ!\n${txt.trim()}`);
-      onNotify?.(`ปล่อย Release ${cleanVer} เรียบร้อย`);
-      loadActions();
+      if (!r.ok) {
+        setRunnerErr(r.status === 403 ? 'Token ต้องมีสิทธิ์ repo / Actions' : `เช็ก Runner ไม่ได้ (HTTP ${r.status})`);
+        return;
+      }
+      const data = await r.json();
+      setRunnerErr('');
+      setRunners(data.runners || []);
     } catch (e) {
-      logLine(`✕ เกิดข้อผิดพลาด: ${e.message}`);
-      onNotify?.('คอมไพล์ไม่สำเร็จ ดูรายละเอียดใน Log', 'warn');
+      setRunnerErr(e.message);
     }
-    setBuilding(false);
   }
 
   async function loadActions(quiet = false) {
@@ -151,6 +117,47 @@ export default function CompileWorkbench({ onNotify }) {
       setRunsErr(e.message || 'ดึงรายการ Actions ไม่ได้');
     }
     setRunsLoading(false);
+  }
+
+  async function triggerBuild() {
+    if (!ghToken.trim()) {
+      onNotify?.('กรุณาใส่ GitHub Token (PAT) ก่อนสั่งบิลด์', 'warn');
+      setShowToken(true);
+      return;
+    }
+    const cleanVer = version.trim().startsWith('v') ? version.trim() : `v${version.trim()}`;
+    if (!/^v\d+\.\d+\.\d+/.test(cleanVer)) {
+      onNotify?.('กรุณาใส่เวอร์ชัน เช่น v1.4.1', 'warn');
+      return;
+    }
+    setVersion(cleanVer);
+    setDispatching(true);
+    logLine(`→ สั่งบิลด์ ${cleanVer} บน ${runnerMode === 'self-hosted' ? 'MacBook Air M1 (Self-Hosted)' : 'GitHub macOS Cloud'}...`);
+    try {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/build-ios-ipa.yml/dispatches`, {
+        method: 'POST',
+        headers: { ...ghHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ref: 'main',
+          inputs: {
+            version: cleanVer,
+            notes: notes.trim() || `Release ${cleanVer}`,
+            runner: runnerMode,
+          },
+        }),
+      });
+      if (!r.ok) {
+        const errTxt = await r.text();
+        throw new Error(`HTTP ${r.status}: ${errTxt}`);
+      }
+      logLine(`✓ ส่งคำสั่งบิลด์ ${cleanVer} เรียบร้อย! ดูสถานะสดได้ด้านล่าง (เสร็จแล้วจะเข้า Releases ${cleanVer} อัตโนมัติ)`);
+      onNotify?.(`เริ่มบิลด์ ${cleanVer} แล้ว`);
+      setTimeout(() => loadActions(false), 2500);
+    } catch (e) {
+      logLine(`✕ สั่งบิลด์ไม่สำเร็จ: ${e.message}`);
+      onNotify?.('สั่งบิลด์ไม่สำเร็จ', 'warn');
+    }
+    setDispatching(false);
   }
 
   async function toggleRunDetail(run) {
@@ -176,25 +183,32 @@ export default function CompileWorkbench({ onNotify }) {
 
   useEffect(() => {
     loadActions(false);
+    loadRunners();
     if (!autoRefresh) return undefined;
-    const id = setInterval(() => loadActions(true), 15000);
+    const id = setInterval(() => {
+      loadActions(true);
+      loadRunners();
+    }, 15000);
     return () => clearInterval(id);
   }, [autoRefresh, ghToken]);
 
+  const onlineMac = runners.find((r) => r.status === 'online');
+
   return (
     <main className="page">
-      {/* ===== CLEAN HEADER ===== */}
+      {/* ===== HEADER ===== */}
       <div className="page-head">
         <div>
           <h1>ศูนย์คอมไพล์ &amp; GitHub Actions (Admin)</h1>
-          <p>ใช้ MacBook เป็นตัวกลางคอมไพล์ขึ้น GitHub Release พร้อมติดตามสถานะและ Error ของทุกขั้นตอนแบบสด</p>
+          <p>สั่งบิลด์ผ่าน GitHub → ส่งตรงเข้า <b>MacBook Air M1</b> ได้จากทุกที่ทั่วโลก (ไม่ต้องอยู่วง LAN) และอัปเข้า Release อัตโนมัติ</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className={`pill ${macStatus.ok ? 'ok' : ''}`}>
-            <i className="dot" />{macStatus.text}
+          <span className={`pill ${onlineMac ? 'ok' : ''}`}>
+            <i className="dot" />
+            {onlineMac ? `MacBook พร้อม (${onlineMac.name})` : ghToken ? 'MacBook ออฟไลน์' : 'ยังไม่ได้ใส่ Token'}
           </span>
-          <button className="btn" onClick={() => loadActions(false)} disabled={runsLoading}>
-            {runsLoading ? 'กำลังโหลด…' : 'รีเฟรช Actions'}
+          <button className="btn" onClick={() => { loadActions(false); loadRunners(); }} disabled={runsLoading}>
+            {runsLoading ? 'กำลังโหลด…' : 'รีเฟรช'}
           </button>
           <a className="btn btn-navy" href={`https://github.com/${REPO}/releases`} target="_blank" rel="noreferrer">
             หน้า Releases
@@ -202,81 +216,89 @@ export default function CompileWorkbench({ onNotify }) {
         </div>
       </div>
 
-      {/* ===== TOP: MACBOOK BUILD HUB -> GITHUB RELEASE ===== */}
+      {/* ===== TOP: TOKEN + VERSION DISPATCH ===== */}
       <section className="card hub-card">
         <div className="hub-grid">
           <div className="hub-form">
             <div className="hub-sec-title">
-              <span className="step-num">MAC</span>
+              <span className="step-num">1</span>
               <div>
-                <h3>คอมไพล์บน MacBook &amp; ส่งขึ้น Release</h3>
-                <p>ไม่ต้องรอคิว macOS ของ GitHub · กดทีเดียวได้ทั้งไฟล์และ Release</p>
+                <h3>GitHub Token (PAT)</h3>
+                <p>เก็บเฉพาะในเครื่องนี้เท่านั้น · ใช้สั่งบิลด์ &amp; เช็กสถานะ MacBook</p>
+              </div>
+            </div>
+            <div className="installer-ip-row">
+              <input
+                type={showToken ? 'text' : 'password'}
+                value={ghToken}
+                onChange={(e) => saveGhToken(e.target.value)}
+                placeholder="ghp_xxxxxxxxxxxxxxxxxxxx (สิทธิ์ repo + workflow)"
+              />
+              <button className="btn" onClick={() => setShowToken((v) => !v)}>{showToken ? 'ซ่อน' : 'แสดง'}</button>
+              <a
+                className="btn"
+                href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=Initial-Zontes-SMART-Compile"
+                target="_blank"
+                rel="noreferrer"
+              >
+                สร้าง Token
+              </a>
+            </div>
+            {runnerErr && <div className="actions-err" style={{ marginBottom: 0 }}>{runnerErr}</div>}
+
+            <div className="hub-sec-title" style={{ marginTop: 6 }}>
+              <span className="step-num orange">2</span>
+              <div>
+                <h3>กำหนดเวอร์ชัน Release &amp; เครื่องบิลด์</h3>
+                <p>บิลด์เสร็จไฟล์ `.ipa` จะถูกวางใน GitHub Releases อัตโนมัติ</p>
               </div>
             </div>
 
             <div className="hub-row">
-              <div className="hub-field">
-                <label>IP / URL ของ MacBook</label>
-                <div className="installer-ip-row">
-                  <input type="text" value={macUrl} onChange={(e) => saveMacUrl(e.target.value)} placeholder="http://192.168.1.50:9090" />
-                  <button className="btn" onClick={() => pingMacBook(false)}>เช็ก</button>
-                </div>
-              </div>
               <div className="hub-field" style={{ maxWidth: 160 }}>
                 <label>เวอร์ชัน Release</label>
                 <input type="text" value={version} onChange={(e) => setVersion(e.target.value)} placeholder="v1.4.1" />
               </div>
+              <div className="hub-field">
+                <label>รายละเอียดเวอร์ชัน (Notes)</label>
+                <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="เช่น แก้กล้องไฟเลี้ยว + อัปเดต UI" />
+              </div>
             </div>
 
-            <div className="hub-field">
-              <label>รายละเอียดเวอร์ชัน (Release Notes)</label>
-              <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="เช่น แก้กล้องไฟเลี้ยวทุกธีม + อัปเดต UI" />
-            </div>
-
-            <div className="hub-target-pills">
-              {[
-                ['all', 'iOS .ipa + OTA Release'],
-                ['ipa', 'เฉพาะ iOS .ipa'],
-                ['ota', 'เฉพาะ OTA bundle.zip'],
-              ].map(([id, lbl]) => (
-                <button key={id} className={`mode-pill ${target === id ? 'on' : ''}`} onClick={() => setTarget(id)}>{lbl}</button>
-              ))}
-            </div>
-
-            <div className="hub-cta-row">
-              <button className="btn btn-blue btn-lg" disabled={building} onClick={startMacRelease}>
-                {building ? 'กำลังคอมไพล์และอัปโหลด…' : `คอมไพล์ & ปล่อย Release ${version || ''}`}
+            <div className="grid2">
+              <button className={`mode-pill ${runnerMode === 'self-hosted' ? 'on' : ''}`} onClick={() => setRunnerMode('self-hosted')}>
+                MacBook Air M1 (Self-Hosted)
               </button>
-              <button
-                className="btn"
-                onClick={() => {
-                  navigator.clipboard.writeText('node scripts/mac_build_server.js');
-                  onNotify?.('คัดลอกคำสั่งเปิด Server บน MacBook แล้ว');
-                }}
-              >
-                คัดลอกคำสั่ง MacBook
+              <button className={`mode-pill ${runnerMode === 'github' ? 'on' : ''}`} onClick={() => setRunnerMode('github')}>
+                GitHub macOS Cloud
               </button>
             </div>
+
+            <button className="btn btn-blue btn-lg btn-block" disabled={dispatching} onClick={triggerBuild}>
+              {dispatching ? 'กำลังส่งคำสั่งบิลด์…' : `3) สั่งคอมไพล์ & ปล่อย Release ${version || ''}`}
+            </button>
           </div>
 
           <div className="hub-log-col">
             <div className="hub-log-head">
-              <b>สถานะ / Log จาก MacBook</b>
-              {macStatus.stage && <span className="tag-blue">{macStatus.stage}</span>}
+              <b>สถานะคำสั่ง &amp; วิธีผูก MacBook Air M1</b>
+              <a
+                className="link-inline"
+                href={`https://github.com/${REPO}/settings/actions/runners/new`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                เอา Token ผูก MacBook ↗
+              </a>
             </div>
-            <div className="log-box hub-log">{macLog}</div>
-            <div className="hub-token-row">
-              <button className="link-inline" onClick={() => setShowToken((v) => !v)}>
-                {showToken ? 'ซ่อนการตั้งค่า GitHub Token' : 'ตั้งค่า GitHub Token (ไม่บังคับ)'}
-              </button>
-              {showToken && (
-                <input
-                  type="password"
-                  value={ghToken}
-                  onChange={(e) => saveGhToken(e.target.value)}
-                  placeholder="ghp_... (เก็บเฉพาะในเครื่องนี้)"
-                />
-              )}
+            <div className="log-box hub-log">{dispatchLog}</div>
+            <div className="mac-mini-guide">
+              <b>MacBook Air M1 ต้องทำอะไร (ครั้งเดียวจบ):</b>
+              <ol>
+                <li>ลงเครื่องมือ: <code>brew install node@20 cocoapods</code> + Rust + <code>wasm-pack</code></li>
+                <li>กดลิงก์ <b>เอา Token ผูก MacBook ↗</b> เลือก <code>macOS</code> / <code>ARM64</code> แล้วรันคำสั่งใน Terminal</li>
+                <li>เปิดรันพื้นหลังถาวร: <code>./svc.sh install && ./svc.sh start</code></li>
+              </ol>
             </div>
           </div>
         </div>
