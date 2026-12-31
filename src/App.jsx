@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import DashboardCanvas from './components/DashboardCanvas.jsx';
 import CompileWorkbench from './components/CompileWorkbench.jsx';
+import FakeBikeLab from './components/FakeBikeLab.jsx';
 import {
   APP_BUILTIN_VERSION,
   activateOtaBundle,
@@ -72,6 +73,7 @@ function parsePath(pathname) {
   if (clean === '/install') return { page: 'install', theme: null };
   if (clean === '/system') return { page: 'system', theme: null };
   if (clean === '/compile') return { page: 'compile', theme: null };
+  if (clean === '/fakebike') return { page: 'fakebike', theme: null };
   if (clean === '/account') return { page: 'account', theme: null };
   return { page: 'home', theme: null };
 }
@@ -1133,6 +1135,7 @@ export default function App() {
             <button className={`dnav-link ${page === 'install' ? 'on' : ''}`} onClick={() => navigate('/install')}>{Ico.wrench} ติดตั้ง</button>
             <button className={`dnav-link ${page === 'system' ? 'on' : ''}`} onClick={() => { navigate('/system'); loadReport(); }}>{Ico.bolt} ข้อมูลรถ</button>
             <button className={`dnav-link desktop-only ${page === 'compile' ? 'on' : ''}`} onClick={() => navigate('/compile')}>{Ico.wrench} คอมไพล์</button>
+            <button className={`dnav-link desktop-only ${page === 'fakebike' ? 'on' : ''}`} onClick={() => navigate('/fakebike')}>{Ico.wifi} จำลอง AP</button>
             <button className={`dnav-link ${page === 'account' ? 'on' : ''}`} onClick={() => navigate('/account')}>{Ico.user} บัญชี</button>
           </nav>
 
@@ -2180,6 +2183,9 @@ export default function App() {
           </div>
         </>
       )}
+
+      {/* ===== 5.6 FAKE BIKE AP & THEME CAPTURE LAB (/fakebike - PC only) ===== */}
+      {page === 'fakebike' && <FakeBikeLab onNotify={notify} />}
 
       {/* ===== 6. ACCOUNT PAGE (/account) ===== */}
       {page === 'account' && (
