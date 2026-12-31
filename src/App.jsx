@@ -15,11 +15,18 @@ const SCREENS = [
 ];
 
 const CATEGORIES = [
-  ['all', 'ทั้งหมด'], ['big', 'Big Series'], ['dash', 'Data Dash'],
+  ['all', 'ทั้งหมด'], ['factory', 'โรงงาน (OEM)'], ['big', 'Big Series'], ['dash', 'Data Dash'],
   ['nobg', 'No-BG'], ['graphic', 'Graphic'], ['web', 'Web Themes'],
 ];
 
+const FACTORY_THEMES = ['factory_adv', 'factory_dial', 'factory_wings', 'factory_towers', 'factory_street'];
+
 const THEME_LABELS = {
+  factory_adv: 'Zontes Factory · Adventure Gear',
+  factory_dial: 'Zontes Factory · Classic Dial',
+  factory_wings: 'Zontes Factory · Neon Wings',
+  factory_towers: 'Zontes Factory · 3D Towers',
+  factory_street: 'Zontes Factory · Street Arc',
   bighex: 'Big Hexagon', bigdial: 'Big Dial', bigtower: 'Big Tower', arcana: 'Arcana',
   crimson: 'Crimson Moon', mecha: 'Mecha', camp: 'Mountain Camp', campfire: 'Campfire Night',
   mangafalls: 'Manga Falls', comiccover: 'Comic Cover', stickertrip: 'Sticker Road Trip',
@@ -40,6 +47,7 @@ const THEME_LABELS = {
 };
 
 function categoryOf(id) {
+  if (/^factory_/.test(id)) return 'factory';
   if (/^big/.test(id)) return 'big';
   if (/^(nobg|dashnobg)/.test(id)) return 'nobg';
   if (/^dash/.test(id)) return 'dash';
@@ -632,13 +640,17 @@ export default function App() {
   }, [wasm, rawState, mode]);
 
   const themeList = useMemo(() => {
-    return Object.keys(themesExact)
-      .filter((k) => !/_(g|o|p|l|r|dawn|dusk|night|th)$/.test(k))
-      .sort((a, b) => {
+    const base = Object.keys(themesExact)
+      .filter((k) => !/_(g|o|p|l|r|dawn|dusk|night|th)$/.test(k));
+    const all = [...new Set([...FACTORY_THEMES, ...base])];
+    return all.sort((a, b) => {
         if (a === activeBikeTheme) return -1;
         if (b === activeBikeTheme) return 1;
         if (a === 'bighex') return -1;
         if (b === 'bighex') return 1;
+        const aF = a.startsWith('factory_');
+        const bF = b.startsWith('factory_');
+        if (aF !== bF) return aF ? -1 : 1;
         return a.localeCompare(b);
       });
   }, [themesExact, activeBikeTheme]);
@@ -950,12 +962,14 @@ export default function App() {
   async function installActiveTheme() {
     setInstallBusy(true);
     try {
-      logLine(`→ POST ${installBaseUrl || '(proxy)'}/set?theme=${themeId}`);
-      const r = await fetch(`${installBaseUrl}/set?theme=${encodeURIComponent(themeId)}`, { method: 'POST', cache: 'no-store' });
+      const isFactory = themeId.startsWith('factory_');
+      const ep = isFactory ? '/sys?do=factory' : `/set?theme=${encodeURIComponent(themeId)}`;
+      logLine(`→ POST ${installBaseUrl || '(proxy)'}${ep}`);
+      const r = await fetch(`${installBaseUrl}${ep}`, { method: 'POST', cache: 'no-store' });
       const t = await r.text();
       logLine(`← ${r.status}: ${t.trim()}`);
       setActiveBikeTheme(themeId);
-      notify(`ติดตั้งธีม ${THEME_LABELS[themeId] || themeId} แล้ว`);
+      notify(isFactory ? 'สลับกลับไปใช้จอโรงงาน Zontes OEM แล้ว' : `ติดตั้งธีม ${THEME_LABELS[themeId] || themeId} แล้ว`);
     } catch (e) {
       logLine(`✕ Error: ${e.message}`);
     }
