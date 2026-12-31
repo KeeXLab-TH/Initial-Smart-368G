@@ -293,7 +293,7 @@ export default function DashboardCanvas({
       let drawX = r.x;
       if (b3 === 0) {
         ctx.textAlign = 'left';
-        drawX = r.x;
+        drawX = r.x + (r.padX || 0);
       } else if (b3 === 2) {
         ctx.textAlign = 'right';
         drawX = r.x + r.w;
