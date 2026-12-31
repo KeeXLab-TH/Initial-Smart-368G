@@ -102,12 +102,19 @@ export default function CompileWorkbench({ onNotify }) {
       setRunnerErr(e.message);
     }
 
-    // Also pull latest MacBook telemetry (mac-status.json) if published
+    // Pull latest MacBook telemetry via GitHub REST API (CORS-free!)
     try {
-      const tr = await fetch(`https://github.com/${REPO}/releases/download/runner-status/mac-status.json?t=${Date.now()}`, {
+      const tr = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/runner-status`, {
+        headers: ghHeaders(),
         cache: 'no-store',
       });
-      if (tr.ok) setMacTele(await tr.json());
+      if (tr.ok) {
+        const rel = await tr.json();
+        const bodyText = (rel.body || '').trim();
+        if (bodyText.startsWith('{')) {
+          setMacTele(JSON.parse(bodyText));
+        }
+      }
     } catch {}
   }
 

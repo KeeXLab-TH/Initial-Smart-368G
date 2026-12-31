@@ -85,11 +85,13 @@ function collectStatus() {
 }
 
 function publish(status) {
-  fs.writeFileSync(OUT_FILE, JSON.stringify(status, null, 2) + '\n', 'utf8');
+  const jsonText = JSON.stringify(status, null, 2) + '\n';
+  fs.writeFileSync(OUT_FILE, jsonText, 'utf8');
   const exists = sh(`gh release view ${TAG} -R ${REPO} --json tagName`);
   if (!exists) {
-    sh(`gh release create ${TAG} "${OUT_FILE}" -R ${REPO} --title "MacBook Runner Status" --notes "Live telemetry from MacBook Air M1" --prerelease`);
+    sh(`gh release create ${TAG} "${OUT_FILE}" -R ${REPO} --title "MacBook Runner Status" --notes-file "${OUT_FILE}" --prerelease`);
   } else {
+    sh(`gh release edit ${TAG} -R ${REPO} --notes-file "${OUT_FILE}"`);
     sh(`gh release upload ${TAG} "${OUT_FILE}" -R ${REPO} --clobber`);
   }
   console.log(`[${new Date().toLocaleTimeString()}] Sent status: ${status.host} (${status.lanIp || '-'} | ${status.wifi} | ${status.location || '-'})`);
