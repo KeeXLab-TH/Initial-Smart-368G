@@ -18,9 +18,9 @@ if (-not $isAdmin) {
 } else {
   # Open Windows Firewall on Public/Private for phone -> PC connections on 8080 & 23
   netsh advfirewall firewall delete rule name="ZontesFakeBike8080" 2>$null | Out-Null
-  netsh advfirewall firewall add rule name="ZontesFakeBike8080" dir=in action=allow protocol=TCP localport=8080,80,21,23,50000-50020 profile=any | Out-Null
+  netsh advfirewall firewall add rule name="ZontesFakeBike8080" dir=in action=allow protocol=TCP localport=8080,80,21,23,9500,9501,50000-50020 profile=any | Out-Null
   netsh advfirewall firewall delete rule name="ZontesFakeBike23" 2>$null | Out-Null
-  Write-Host "Firewall     : Opened TCP 8080, 80, 21, 23 (Any Profile)" -ForegroundColor Green
+  Write-Host "Firewall     : Opened TCP 8080, 80, 21, 23, 9500, 9501 (Any Profile)" -ForegroundColor Green
 }
 
 $nodeArgs = @($nodeScript, "--ssid", $Ssid, "--pass", $Password)

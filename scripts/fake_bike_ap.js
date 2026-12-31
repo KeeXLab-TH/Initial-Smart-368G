@@ -87,6 +87,106 @@ let telnetServer = null;
 let telnetRunning = false;
 let telnetError = '';
 
+// Dynamic inetd capture state (e.g. port 9500 upload + port 9501 md5sum verify)
+const inetdState = {
+  targetFile: 'upload.bin',
+  lastUploadedMd5: '',
+  lastUploadedSize: 0,
+  servers: [],
+};
+
+function stopInetdServers() {
+  for (const s of inetdState.servers) {
+    try { s.close(); } catch {}
+  }
+  inetdState.servers = [];
+}
+
+function startInetdCaptureServers(ztxConfLines, ztinScript) {
+  stopInetdServers();
+  // Parse target file from ztinScript (e.g. `cat > /etc/zt/zt_a2.so.new.tmp` or `/tmp/zt_pics.tar`)
+  const mTarget = />\s*([^\s;'"]+)/.exec(ztinScript || '');
+  if (mTarget) inetdState.targetFile = mTarget[1];
+
+  // Parse ports from ztx.conf lines (e.g. `9500 stream tcp ...` and `9501 stream tcp ... md5sum ...`)
+  const ports = new Map();
+  for (const ln of ztxConfLines) {
+    const m = /^(\d+)\s+stream\s+tcp\b(.*)$/i.exec(ln.trim());
+    if (m) ports.set(Number(m[1]), m[2].trim());
+  }
+  if (!ports.has(9500)) ports.set(9500, 'cat');
+  if (!ports.has(9501)) ports.set(9501, `md5sum ${inetdState.targetFile}`);
+
+  for (const [port, spec] of ports.entries()) {
+    const isMd5Port = /md5sum/i.test(spec) || port === 9501;
+    const srv = net.createServer((sock) => {
+      const clientIp = String(sock.remoteAddress || '').replace(/^::ffff:/, '');
+      if (isMd5Port) {
+        const md5TargetMatch = /md5sum\s+([^\s;'"]+)/i.exec(spec);
+        const targetPath = md5TargetMatch ? md5TargetMatch[1] : inetdState.targetFile;
+        const reply = inetdState.lastUploadedMd5
+          ? `${inetdState.lastUploadedMd5}  ${targetPath}\n`
+          : `d41d8cd98f00b204e9800998ecf8427e  ${targetPath}\n`;
+        sock.end(reply);
+        console.log(`[INETD:${port}] ${clientIp} md5 -> ${reply.trim()}`);
+        pushLog({
+          source: 'inetd',
+          method: 'TCP',
+          clientIp,
+          url: `:${port} md5sum -> ${inetdState.lastUploadedMd5.slice(0, 12)}…`,
+          path: `/inetd/${port}`,
+          query: {},
+          headers: {},
+          bodyLen: reply.length,
+          bodyPreview: reply.trim(),
+          savedFiles: [],
+        });
+        return;
+      }
+
+      // Data upload port (e.g. 9500)
+      const chunks = [];
+      sock.on('data', (d) => chunks.push(d));
+      sock.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        if (buf.length > 0) {
+          inetdState.lastUploadedMd5 = sha256 ? crypto.createHash('md5').update(buf).digest('hex') : '';
+          inetdState.lastUploadedSize = buf.length;
+          const baseName = path.basename(inetdState.targetFile || `inetd_${port}.bin`);
+          const info = saveCapturedPayload(buf, {
+            clientIp,
+            method: 'TCP9500',
+            url: `tcp://192.168.3.1:${port} -> ${inetdState.targetFile}`,
+            path: inetdState.targetFile,
+            query: {},
+            contentType: 'application/octet-stream',
+            headers: {},
+          }, baseName);
+          console.log(`[INETD:${port}] ${clientIp} uploaded ${buf.length} B -> ${info.fileName} (md5=${inetdState.lastUploadedMd5})`);
+          pushLog({
+            source: 'inetd',
+            method: 'TCP',
+            clientIp,
+            url: `:${port} -> ${inetdState.targetFile}`,
+            path: `/inetd/${port}`,
+            query: {},
+            headers: {},
+            bodyLen: buf.length,
+            bodyPreview: `[${info.format}] ${buf.length.toLocaleString()} bytes · md5=${inetdState.lastUploadedMd5}`,
+            savedFiles: [info.fileName],
+          });
+        }
+      });
+      sock.on('error', () => {});
+    });
+    srv.on('error', (err) => console.error(`[INETD:${port}] ERR:`, err.message));
+    srv.listen(port, '0.0.0.0', () => {
+      console.log(`  [INETD:${port}] listening (${isMd5Port ? 'md5sum' : 'upload -> ' + inetdState.targetFile})`);
+    });
+    inetdState.servers.push(srv);
+  }
+}
+
 function checkIsAdmin() {
   if (process.platform !== 'win32') {
     isAdmin = typeof process.getuid === 'function' && process.getuid() === 0;
@@ -579,6 +679,8 @@ function startTelnetServer() {
       let stage = 'login'; // 'login' | 'pass' | 'shell'
       let lineBuf = '';
       let savedFile = '';
+      let ztinScript = '';
+      let ztxConfLines = [];
 
       const flushSession = () => {
         if (lineBuf.trim()) {
@@ -690,9 +792,25 @@ function startTelnetServer() {
           else if (/JC_/.test(mainCmd) && /Launcher/i.test(mainCmd)) out = 'JC_368GV25\r\nJC_368GV25_V\r\nJC_5T3_V\r\nJC_703T25\r\nJC_703T25_V\r\n';
           else if (/_ZN13SerialManager4dataE/.test(mainCmd)) out = 'YES\r\n';
           else if (/cd\s+\/etc\/zt\b.*md5sum/i.test(mainCmd)) out = getZtMd5Manifest();
+          else if (/echo\s+BUSY\s*\|\|\s*echo\s+FREE/i.test(mainCmd)) out = 'FREE\r\n';
+          else if (/du\s+-sk\s+\/etc\/zt\/th/i.test(mainCmd)) out = '55296\t/etc/zt/th\r\n3360\t/etc/zt/fonts\r\n13128\t/etc/zt/www\r\n';
           else if (/&&\s*echo\s+1\s*\|\|\s*echo\s+0/i.test(mainCmd)) out = '0\r\n';
           else if (/&&\s*echo\s+YES\s*\|\|\s*echo\s+NO/i.test(mainCmd)) out = 'YES\r\n';
           else if (/df\s+-k\s+\/etc\/zt.*cut\s+-d/i.test(mainCmd)) out = `${bikeState.free || '142800'}\r\n`;
+          else if (/>\s*\/tmp\/ztin\.sh\b/i.test(mainCmd)) {
+            const m = /echo\s+'([^']+)'/i.exec(mainCmd) || /echo\s+"([^"]+)"/i.exec(mainCmd);
+            if (m) ztinScript = m[1];
+          } else if (/>\s*\/tmp\/ztx\.conf\b/i.test(mainCmd)) {
+            const m = /echo\s+'([^']+)'/i.exec(mainCmd) || /echo\s+"([^"]+)"/i.exec(mainCmd);
+            if (m) {
+              if (/>>/.test(mainCmd)) ztxConfLines.push(m[1]);
+              else ztxConfLines = [m[1]];
+            }
+          } else if (/\/usr\/sbin\/inetd\s+\/tmp\/ztx\.conf/i.test(mainCmd)) {
+            startInetdCaptureServers(ztxConfLines, ztinScript);
+          } else if (/killall\s+inetd/i.test(mainCmd)) {
+            stopInetdServers();
+          }
           else if (/^uname\b/i.test(mainCmd)) out = 'Linux ZT-368G 4.9.118 armv7l GNU/Linux\r\n';
           else if (/^pwd$/i.test(mainCmd)) out = '/root\r\n';
           else if (/^id$/i.test(mainCmd)) out = 'uid=0(root) gid=0(root)\r\n';
