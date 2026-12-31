@@ -1,4 +1,4 @@
-﻿param(
+param(
   [string]$Ssid = "ZT_5258656bn",
   [string]$Password = "12345678",
   [switch]$Hotspot,

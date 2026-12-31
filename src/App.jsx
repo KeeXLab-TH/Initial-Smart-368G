@@ -45,10 +45,12 @@ const THEME_LABELS = {
   data: 'Data', stepped: 'Stepped RPM', slope: 'Slope', corner: 'Corner',
   aurora: 'Aurora', carbon: 'Carbon Pro', circuit: 'Circuit', horizon: 'Horizon',
   hyper: 'Hyperdrive', liquid: 'Liquid', monaco: 'Monaco', prism: 'Prism', topo: 'Topo', zen: 'Zen',
+  starship: 'Starship', apexgt: 'Apex GT', oem: 'Zontes OEM', cyberhex: 'CyberHex',
+  redcarbon: 'Red Carbon', racearc: 'RaceArc', dragon: 'Dragon',
 };
 
 function categoryOf(id) {
-  if (/^factory_/.test(id)) return 'factory';
+  if (/^(factory_|oem$)/.test(id)) return 'factory';
   if (/^big/.test(id)) return 'big';
   if (/^(nobg|dashnobg)/.test(id)) return 'nobg';
   if (/^dash/.test(id)) return 'dash';
