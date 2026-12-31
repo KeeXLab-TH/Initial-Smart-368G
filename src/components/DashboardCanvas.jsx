@@ -8,14 +8,14 @@ const ASSET_BASE =
     : '/';
 
 const FONT_FAMILIES = {
-  BarlowCondensed: '"Barlow Condensed", "BarlowCondensed", "Noto Sans Thai", sans-serif',
-  ChakraPetch: '"Chakra Petch", "ChakraPetch", "Noto Sans Thai", sans-serif',
+  BarlowCondensed: '"BarlowCondensed", "Noto Sans Thai", sans-serif',
+  ChakraPetch: '"ChakraPetch", "Noto Sans Thai", sans-serif',
   Rajdhani: '"Rajdhani", "Noto Sans Thai", sans-serif',
   Barlow: '"Barlow", "Noto Sans Thai", sans-serif',
-  Exo2: '"Exo 2", "Exo2", "Noto Sans Thai", sans-serif',
-  BebasNeue: '"Bebas Neue", "BebasNeue", "Noto Sans Thai", sans-serif',
+  Exo2: '"Exo2", "Noto Sans Thai", sans-serif',
+  BebasNeue: '"BebasNeue", "Noto Sans Thai", sans-serif',
   Kanit: '"Kanit", "Noto Sans Thai", sans-serif',
-  IBMPlexSansThai: '"IBM Plex Sans Thai", "IBMPlexSansThai", "Noto Sans Thai", sans-serif',
+  IBMPlexSansThai: '"IBMPlexSansThai", "Noto Sans Thai", sans-serif',
 };
 
 function cssFont(fontId) {
