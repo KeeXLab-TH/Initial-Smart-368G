@@ -1552,10 +1552,11 @@ export default function App() {
       {/* ===== 5. SYSTEM & STORAGE PAGE (/system - Admin protected) ===== */}
       {page === 'system' && !authUser && renderAdminLogin('ข้อมูลระบบคอมพิวเตอร์รถ')}
       {page === 'system' && authUser && (() => {
+        const hasStorage = bikeSys.freeKb > 0;
         const freeMb = bikeSys.freeKb / 1024;
         const estTotalMb = Math.max(256, Math.ceil((freeMb + 110) / 64) * 64);
-        const usedMb = Math.max(0, estTotalMb - freeMb);
-        const usedPct = Math.min(100, Math.round((usedMb / estTotalMb) * 100));
+        const usedMb = hasStorage ? Math.max(0, estTotalMb - freeMb) : 0;
+        const usedPct = hasStorage ? Math.min(100, Math.round((usedMb / estTotalMb) * 100)) : 0;
         return (
           <main className="page">
             <div className="page-head">
@@ -1564,7 +1565,7 @@ export default function App() {
                 <p>URL: <code>/system</code> · พื้นที่เก็บข้อมูล /etc/zt, สถานะเอนจิน และรายงานสุขภาพรถ</p>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button className="btn" onClick={refreshState}>{Ico.refresh} รีเฟรช /state</button>
+                <button className="btn" onClick={() => refreshState(true)}>{Ico.refresh} รีเฟรช /state</button>
                 <button className="btn btn-blue" disabled={reportBusy} onClick={loadReport}>
                   {reportBusy ? 'กำลังดึง…' : 'ดึงรายงาน /report'}
                 </button>
@@ -1574,15 +1575,15 @@ export default function App() {
             <div className="sys-grid">
               <section className="card">
                 <div className="step-head">
-                  <span className={`step-num ${freeMb < 30 ? 'orange' : ''}`}>DB</span>
+                  <span className={`step-num ${hasStorage && freeMb < 30 ? 'orange' : ''}`}>DB</span>
                   <div><h3>พื้นที่เก็บข้อมูล (/etc/zt)</h3><p>ดึงค่าจากคีย์ <code>free=</code> ใน <code>/state</code></p></div>
                 </div>
                 <div className="storage-bar-wrap">
-                  <div className={`storage-bar-fill ${freeMb < 30 ? 'warn' : ''}`} style={{ width: `${usedPct}%` }} />
+                  <div className={`storage-bar-fill ${hasStorage && freeMb < 30 ? 'warn' : ''}`} style={{ width: `${usedPct}%` }} />
                 </div>
                 <div className="storage-meta">
-                  <span>เหลือว่าง <b>{freeMb > 0 ? `${freeMb.toFixed(1)} MB` : '--'}</b></span>
-                  <span>ใช้ไป ~{usedPct}% ของ ~{estTotalMb} MB</span>
+                  <span>เหลือว่าง <b>{hasStorage ? `${freeMb.toFixed(1)} MB` : '--'}</b></span>
+                  <span>{hasStorage ? `ใช้ไป ~${usedPct}% ของ ~${estTotalMb} MB` : 'ยังไม่เชื่อมต่อรถ (ต่อ Wi-Fi ZT_* แล้วกดรีเฟรช)'}</span>
                 </div>
                 <div className="sys-kpi">
                   <div className="sys-kpi-item blue"><span>พื้นที่ว่าง (KB)</span><b>{bikeSys.freeKb ? bikeSys.freeKb.toLocaleString() : '--'}</b></div>
