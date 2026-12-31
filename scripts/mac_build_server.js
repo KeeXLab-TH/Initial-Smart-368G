@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Minimal MacBook Build Server for Initial Zontes SMART (/compile).
+ * MacBook Build & GitHub Release Server for Initial Zontes SMART (/compile).
  * Run on your MacBook inside the repo root:
  *   node scripts/mac_build_server.js
  *
- * Exposes:
- *   GET  /status  -> { ok: true, host, xcode }
- *   POST /build   -> { target: "ipa" | "ota" | "wasm" | "web" }
+ * Endpoints:
+ *   GET  /status   -> { ok, host, xcode, stage }
+ *   POST /release  -> { version: "v1.4.1", notes: "...", target: "all"|"ipa"|"ota" }
  */
 'use strict';
 const http = require('http');
@@ -14,13 +14,7 @@ const os = require('os');
 const { exec } = require('child_process');
 
 const PORT = Number(process.env.PORT || 9090);
-
-const COMMANDS = {
-  wasm: 'wasm-pack build wasm-engine --target web --release --out-dir ../src/wasm',
-  web: 'npm run build',
-  ota: 'wasm-pack build wasm-engine --target web --release --out-dir ../src/wasm && npx vite build --base=./ && (cd dist && zip -r ../bundle.zip .) && shasum -a 256 bundle.zip',
-  ipa: 'wasm-pack build wasm-engine --target web --release --out-dir ../src/wasm && npm run build && npx cap sync ios && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build',
-};
+let currentStage = 'idle';
 
 function send(res, code, body, ctype = 'application/json; charset=utf-8') {
   const data = typeof body === 'string' ? body : JSON.stringify(body);
@@ -33,6 +27,17 @@ function send(res, code, body, ctype = 'application/json; charset=utf-8') {
   res.end(data);
 }
 
+function runShell(cmd, stage) {
+  currentStage = stage;
+  console.log(`[${stage}] ${cmd}`);
+  return new Promise((resolve, reject) => {
+    exec(cmd, { maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) reject(new Error(`${stage}: ${err.message}\n${stderr || stdout}`.slice(-4000)));
+      else resolve(stdout || '');
+    });
+  });
+}
+
 const server = http.createServer((req, res) => {
   if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain');
 
@@ -43,28 +48,49 @@ const server = http.createServer((req, res) => {
         host: os.hostname(),
         platform: process.platform,
         xcode: err ? 'Xcode CLI' : out.trim(),
+        stage: currentStage,
       });
     });
     return;
   }
 
-  if (req.method === 'POST' && req.url.startsWith('/build')) {
+  if (req.method === 'POST' && (req.url.startsWith('/release') || req.url.startsWith('/build'))) {
     let raw = '';
     req.on('data', (c) => { raw += c; });
-    req.on('end', () => {
-      let target = 'web';
+    req.on('end', async () => {
       try {
-        const parsed = JSON.parse(raw || '{}');
-        if (COMMANDS[parsed.target]) target = parsed.target;
-      } catch {}
-      const cmd = COMMANDS[target];
-      console.log(`[BUILD] target=${target} -> ${cmd}`);
-      exec(cmd, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
-        if (err) {
-          return send(res, 500, `${err.message}\n${stderr || stdout}`.slice(-4000), 'text/plain; charset=utf-8');
+        const body = JSON.parse(raw || '{}');
+        const ver = String(body.version || 'v1.4.1').replace(/[^a-zA-Z0-9._-]/g, '');
+        const notes = String(body.notes || `Release ${ver}`).replace(/"/g, "'");
+        const target = ['all', 'ipa', 'ota'].includes(body.target) ? body.target : 'all';
+
+        const logs = [];
+        logs.push(await runShell('git pull --ff-only', 'git-pull'));
+        logs.push(await runShell('wasm-pack build wasm-engine --target web --release --out-dir ../src/wasm', 'wasm'));
+
+        const assets = [];
+        if (target === 'all' || target === 'ota') {
+          logs.push(await runShell('npx vite build --base=./ && rm -f bundle.zip && (cd dist && zip -r ../bundle.zip .)', 'ota-bundle'));
+          assets.push('bundle.zip');
         }
-        send(res, 200, (stdout || 'Build completed').slice(-4000), 'text/plain; charset=utf-8');
-      });
+
+        if (target === 'all' || target === 'ipa') {
+          logs.push(await runShell('npm run build', 'web-build'));
+          logs.push(await runShell('([ -d ios ] || npx cap add ios || true) && perl -i -pe "s/^#?\\s*platform\\s+:ios,\\s*[\'\\"]\\d+(?:\\.\\d+)?[\'\\"]/platform :ios, \'14.0\'/" ios/App/Podfile && npx cap sync ios', 'cap-sync'));
+          logs.push(await runShell('xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build', 'xcode-build'));
+          logs.push(await runShell('rm -rf Payload InitialZontesSMART.ipa && mkdir -p Payload && cp -r build/Build/Products/Release-iphoneos/App.app Payload/ && zip -r InitialZontesSMART.ipa Payload', 'package-ipa'));
+          assets.push('InitialZontesSMART.ipa');
+        }
+
+        logs.push(await runShell(`git tag -fa ${ver} -m "${notes}" && git push -f origin ${ver}`, 'git-tag'));
+        logs.push(await runShell(`gh release create ${ver} ${assets.join(' ')} --title "${ver}" --notes "${notes}" || gh release upload ${ver} ${assets.join(' ')} --clobber`, 'gh-release'));
+
+        currentStage = 'done';
+        send(res, 200, `Release ${ver} published (${assets.join(', ')})!\n`, 'text/plain; charset=utf-8');
+      } catch (e) {
+        currentStage = 'error';
+        send(res, 500, e.message, 'text/plain; charset=utf-8');
+      }
     });
     return;
   }
@@ -73,5 +99,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`MacBook Build Server listening on http://0.0.0.0:${PORT}`);
+  console.log(`MacBook Build & Release Server listening on http://0.0.0.0:${PORT}`);
 });
