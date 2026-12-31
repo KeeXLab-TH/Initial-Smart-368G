@@ -50,9 +50,10 @@ export default function CompileWorkbench({ onNotify }) {
   const [dispatching, setDispatching] = useState(false);
   const [dispatchLog, setDispatchLog] = useState('ใส่ GitHub Token แล้วเลือก MacBook Air M1 เพื่อสั่งบิลด์ได้จากทุกที่ทั่วโลก (ไม่ต้องวง LAN)...');
 
-  // MacBook Self-Hosted Runners status (from GitHub API)
+  // MacBook Self-Hosted Runners status (from GitHub API) + optional heartbeat telemetry
   const [runners, setRunners] = useState([]);
   const [runnerErr, setRunnerErr] = useState('');
+  const [macTele, setMacTele] = useState(null);
 
   // GitHub Actions live monitor
   const [runs, setRuns] = useState([]);
@@ -100,6 +101,14 @@ export default function CompileWorkbench({ onNotify }) {
     } catch (e) {
       setRunnerErr(e.message);
     }
+
+    // Also pull latest MacBook telemetry (mac-status.json) if published
+    try {
+      const tr = await fetch(`https://github.com/${REPO}/releases/download/runner-status/mac-status.json?t=${Date.now()}`, {
+        cache: 'no-store',
+      });
+      if (tr.ok) setMacTele(await tr.json());
+    } catch {}
   }
 
   async function loadActions(quiet = false) {
@@ -215,6 +224,51 @@ export default function CompileWorkbench({ onNotify }) {
           </a>
         </div>
       </div>
+
+      {/* ===== MACBOOK AIR M1 LIVE STATUS CARD ===== */}
+      <section className="card mac-status-card">
+        <div className="mac-status-head">
+          <div className="hub-sec-title">
+            <span className={`step-num ${onlineMac ? '' : 'orange'}`}>M1</span>
+            <div>
+              <h3>สถานะเครื่อง MacBook Air M1</h3>
+              <p>
+                {onlineMac
+                  ? `ออนไลน์ · ${onlineMac.name} (${onlineMac.busy ? 'กำลังบิลด์อยู่' : 'ว่างพร้อมรับงาน'})`
+                  : ghToken ? 'ยังออฟไลน์ หรือยังไม่ได้เริ่ม ./svc.sh start' : 'ใส่ GitHub Token ด้านล่างเพื่อดูสถานะสด'}
+              </p>
+            </div>
+          </div>
+          {macTele && (
+            <span className="pill wasm">อัปเดต {timeAgo(macTele.updatedAt)}</span>
+          )}
+        </div>
+
+        <div className="mac-tele-grid">
+          <div className="mac-tele-item"><span>สถานะ Runner</span><b>{onlineMac ? (onlineMac.busy ? 'กำลังทำงาน (Busy)' : 'ออนไลน์ (Idle)') : 'ออฟไลน์'}</b></div>
+          <div className="mac-tele-item"><span>ชื่อเครื่อง / ชิป</span><b>{macTele ? `${macTele.host} · ${macTele.chip}` : (onlineMac ? `${onlineMac.os || 'macOS'} · ARM64` : '—')}</b></div>
+          <div className="mac-tele-item"><span>Wi-Fi (SSID)</span><b>{macTele?.wifi || '—'}</b></div>
+          <div className="mac-tele-item"><span>IP ภายใน (LAN)</span><b>{macTele?.lanIp || '—'}</b></div>
+          <div className="mac-tele-item"><span>IP ภายนอก / พิกัด</span><b>{macTele ? `${macTele.publicIp || '—'}${macTele.location ? ` (${macTele.location})` : ''}` : '—'}</b></div>
+          <div className="mac-tele-item"><span>MAC Address</span><b>{macTele?.mac || '—'}</b></div>
+          <div className="mac-tele-item"><span>ความเร็ว / Ping GitHub</span><b>{macTele ? `${macTele.pingGithub} · Load ${macTele.load1m}` : '—'}</b></div>
+          <div className="mac-tele-item"><span>RAM / พื้นที่ว่าง</span><b>{macTele ? `${macTele.ram} · ${macTele.diskFree}` : '—'}</b></div>
+        </div>
+
+        <div className="cmd-copy-row" style={{ marginTop: 10 }}>
+          <code style={{ fontSize: 11.5 }}>เปิดส่งสถานะ MacBook: node scripts/mac_heartbeat.js --loop</code>
+          <button
+            type="button"
+            className="btn-copy-xs"
+            onClick={() => {
+              navigator.clipboard.writeText('node scripts/mac_heartbeat.js --loop');
+              onNotify?.('คัดลอกคำสั่งส่งสถานะ MacBook แล้ว');
+            }}
+          >
+            คัดลอก
+          </button>
+        </div>
+      </section>
 
       {/* ===== TOP: TOKEN + VERSION DISPATCH ===== */}
       <section className="card hub-card">

@@ -1047,6 +1047,46 @@ input[type="range"] { width: 100%; height: 22px; accent-color: var(--blue); curs
   border-color: var(--blue);
   color: var(--white);
 }
+
+.mac-status-card {
+  margin-bottom: 18px;
+  padding: 20px 22px;
+}
+.mac-status-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.mac-tele-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.mac-tele-item {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.mac-tele-item span {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--navy-muted);
+}
+.mac-tele-item b {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--navy);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .compile-targets {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
