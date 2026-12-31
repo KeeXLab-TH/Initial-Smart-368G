@@ -1,5 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import DashboardCanvas from './components/DashboardCanvas.jsx';
+import {
+  APP_BUILTIN_VERSION,
+  activateOtaBundle,
+  checkForOtaUpdate,
+  downloadAndApplyOta,
+  notifyOtaAppReady,
+} from './otaUpdater.js';
 
 const SCREENS = [
   ['ride', 'RIDE'], ['stop', 'STOP'], ['welc', 'WELCOME'],
@@ -112,6 +119,14 @@ export default function App() {
   const [userBgName, setUserBgName] = useState('');
   const [otaInfo, setOtaInfo] = useState({ status: 'พร้อมเช็กเวอร์ชันล่าสุดจาก GitHub', version: '', url: '' });
   const [otaBusy, setOtaBusy] = useState(false);
+  const [hotOta, setHotOta] = useState({
+    phase: 'idle', // 'idle' | 'available' | 'downloading' | 'ready' | 'error'
+    version: '',
+    currentVersion: APP_BUILTIN_VERSION,
+    pct: 0,
+    notes: '',
+    bundle: null,
+  });
   const isNativeApp = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
   const [btState, setBtState] = useState({
     connected: false,
@@ -382,6 +397,73 @@ export default function App() {
     const id = setInterval(() => setBlinkOn((b) => !b), 420);
     return () => clearInterval(id);
   }, [turnSignal]);
+
+  // In-App Hot Update (OTA): confirm current bundle is healthy + check on launch/resume
+  useEffect(() => {
+    let alive = true;
+    const isNative = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
+    if (!isNative) return undefined;
+
+    async function runOtaCheck(showIfUpToDate = false) {
+      try {
+        const res = await checkForOtaUpdate();
+        if (!alive) return;
+        setHotOta((p) => ({ ...p, currentVersion: res.currentVersion || p.currentVersion }));
+        if (res.available && res.manifest) {
+          setHotOta({
+            phase: 'available',
+            version: res.manifest.version,
+            currentVersion: res.currentVersion,
+            pct: 0,
+            notes: res.manifest.notes || 'พบอัปเดต UI และฟีเจอร์ใหม่',
+            bundle: null,
+            manifest: res.manifest,
+          });
+        } else if (showIfUpToDate) {
+          notify(`แอปเป็นเวอร์ชันล่าสุดแล้ว (${res.currentVersion})`);
+        }
+      } catch {}
+    }
+
+    (async () => {
+      const curVer = await notifyOtaAppReady();
+      if (alive && curVer) setHotOta((p) => ({ ...p, currentVersion: curVer }));
+      await runOtaCheck(false);
+    })();
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible') runOtaCheck(false);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+
+  async function startHotOtaDownload() {
+    if (!hotOta.manifest) return;
+    setHotOta((p) => ({ ...p, phase: 'downloading', pct: 0 }));
+    try {
+      const bundle = await downloadAndApplyOta(hotOta.manifest, (pct) => {
+        setHotOta((p) => ({ ...p, pct }));
+      });
+      setHotOta((p) => ({ ...p, phase: 'ready', pct: 100, bundle }));
+      notify(`ดาวน์โหลดอัปเดต v${hotOta.version} เสร็จแล้ว`);
+    } catch (e) {
+      setHotOta((p) => ({ ...p, phase: 'error', notes: String(e?.message || e) }));
+      notify('ดาวน์โหลดอัปเดตไม่สำเร็จ', 'warn');
+    }
+  }
+
+  async function applyHotOtaNow() {
+    if (!hotOta.bundle) return;
+    try {
+      await activateOtaBundle(hotOta.bundle);
+    } catch {
+      notify('รีโหลดอัปเดตไม่สำเร็จ (คงเวอร์ชันเดิมไว้)', 'warn');
+    }
+  }
 
   useEffect(() => {
     if (!demo || page !== 'emulator') return;
@@ -1610,6 +1692,7 @@ export default function App() {
             <section className="card">
               <h3 style={{ marginTop: 0 }}>สถานะระบบความปลอดภัยบนรถ</h3>
               <div className="kv-list">
+                <div className="kv-row"><span>เวอร์ชันแอป (OTA)</span><b>v{hotOta.currentVersion}</b></div>
                 <div className="kv-row"><span>ผู้ใช้ที่ล็อกอิน</span><b>{authUser || 'ยังไม่ได้ล็อกอิน (โหมดทั่วไป)'}</b></div>
                 <div className="kv-row"><span>รุ่นรถ</span><b>Zontes 368G</b></div>
                 <div className="kv-row"><span>ธีมที่ใช้อยู่</span><b>{THEME_LABELS[activeBikeTheme] || activeBikeTheme}</b></div>
@@ -1720,6 +1803,44 @@ export default function App() {
                 {popup.confirmText || 'ยืนยัน'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {hotOta.phase !== 'idle' && (
+        <div className="ota-toast-card" role="dialog" aria-label="อัปเดตแอป">
+          <div className="ota-toast-head">
+            <div>
+              <b>
+                {hotOta.phase === 'available' && `พบอัปเดตใหม่ v${hotOta.version}`}
+                {hotOta.phase === 'downloading' && `กำลังโหลดอัปเดต v${hotOta.version} (${hotOta.pct}%)`}
+                {hotOta.phase === 'ready' && `อัปเดต v${hotOta.version} พร้อมใช้งาน`}
+                {hotOta.phase === 'error' && 'อัปเดตไม่สำเร็จ'}
+              </b>
+              <small>{hotOta.notes}</small>
+            </div>
+            {hotOta.phase !== 'downloading' && (
+              <button className="toast-close" onClick={() => setHotOta((p) => ({ ...p, phase: 'idle' }))} aria-label="ปิด">×</button>
+            )}
+          </div>
+          {hotOta.phase === 'downloading' && (
+            <div className="prog-track" style={{ marginTop: 8 }}>
+              <div className="prog-fill" style={{ width: `${hotOta.pct}%` }} />
+            </div>
+          )}
+          <div className="ota-toast-actions">
+            {hotOta.phase === 'available' && (
+              <>
+                <button className="btn" onClick={() => setHotOta((p) => ({ ...p, phase: 'idle' }))}>ไว้ทีหลัง</button>
+                <button className="btn btn-blue" onClick={startHotOtaDownload}>ดาวน์โหลดอัปเดต</button>
+              </>
+            )}
+            {hotOta.phase === 'ready' && (
+              <button className="btn btn-orange btn-block" onClick={applyHotOtaNow}>รีโหลดใช้งาน v{hotOta.version} ทันที</button>
+            )}
+            {hotOta.phase === 'error' && (
+              <button className="btn btn-blue btn-block" onClick={startHotOtaDownload}>ลองใหม่อีกครั้ง</button>
+            )}
           </div>
         </div>
       )}

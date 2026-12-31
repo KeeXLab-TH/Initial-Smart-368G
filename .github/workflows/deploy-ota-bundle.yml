@@ -1,0 +1,76 @@
+name: Deploy OTA Web Bundle (Hot Update)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "wasm-engine/**"
+      - "package.json"
+      - ".github/workflows/deploy-ota-bundle.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  publish-ota:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Setup Rust & wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --locked || cargo install wasm-pack
+
+      - name: Build Rust WebAssembly engine
+        run: wasm-pack build wasm-engine --target web --release --out-dir ../src/wasm
+
+      - name: Install dependencies & build relative bundle
+        run: |
+          npm ci
+          npx vite build --base=./
+
+      - name: Package bundle.zip & ota-manifest.json
+        run: |
+          rm -f bundle.zip ota-manifest.json
+          (cd dist && zip -r ../bundle.zip .)
+          SHA256=$(sha256sum bundle.zip | awk '{print $1}')
+          VERSION="1.4.${GITHUB_RUN_NUMBER}"
+          cat > ota-manifest.json <<EOF
+          {
+            "version": "${VERSION}",
+            "url": "https://github.com/KeeXLab-TH/Initial-Zontes-SMART/releases/download/ota-latest/bundle.zip",
+            "checksum": "${SHA256}",
+            "notes": "Hot Update ${VERSION} (${GITHUB_SHA::7})",
+            "updatedAt": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          }
+          EOF
+          ls -lh bundle.zip ota-manifest.json
+          cat ota-manifest.json
+
+      - name: Publish to rolling GitHub Release (ota-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ota-latest -y || true
+          git tag -f ota-latest
+          git push -f origin ota-latest
+          gh release create ota-latest bundle.zip ota-manifest.json \
+            --title "OTA Latest Bundle" \
+            --notes "Rolling In-App Hot Update bundle for Initial Zontes SMART (Capacitor iOS)." \
+            --prerelease

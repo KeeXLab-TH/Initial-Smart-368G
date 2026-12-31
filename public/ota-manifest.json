@@ -1,0 +1,7 @@
+{
+  "version": "1.4.0",
+  "url": "https://github.com/KeeXLab-TH/Initial-Zontes-SMART/releases/download/ota-latest/bundle.zip",
+  "checksum": "",
+  "notes": "Initial release with In-App OTA Hot Update, native BLE, App Icon, Guided Wi-Fi Installer, and all-theme turn-signal rear camera.",
+  "updatedAt": "2026-12-31T12:30:00Z"
+}
