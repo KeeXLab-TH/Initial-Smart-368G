@@ -94,6 +94,32 @@ const inetdState = {
   lastUploadedSize: 0,
   servers: [],
 };
+const virtualTmpFiles = new Map();
+let virtualZtFiles = null;
+let virtualZtVer = null;
+
+function parseTarEntries(buf) {
+  const entries = [];
+  if (!Buffer.isBuffer(buf)) return entries;
+  let off = 0;
+  while (off + 512 <= buf.length) {
+    const hdr = buf.subarray(off, off + 512);
+    if (hdr.every((b) => b === 0)) break;
+    const rawName = hdr.subarray(0, 100).toString('utf8').replace(/\0.*$/, '');
+    const prefix = hdr.subarray(345, 500).toString('utf8').replace(/\0.*$/, '');
+    const fullName = (prefix ? `${prefix}/${rawName}` : rawName).replace(/^\.\//, '').replace(/^\/+/, '');
+    const sizeStr = hdr.subarray(124, 136).toString('utf8').replace(/\0.*$/, '').trim();
+    const size = parseInt(sizeStr || '0', 8) || 0;
+    const typeFlag = String.fromCharCode(hdr[156]);
+    off += 512;
+    if ((typeFlag === '0' || typeFlag === '\0') && fullName) {
+      const data = buf.subarray(off, Math.min(off + size, buf.length));
+      entries.push({ name: fullName, data });
+    }
+    off += Math.ceil(size / 512) * 512;
+  }
+  return entries;
+}
 
 function stopInetdServers() {
   for (const s of inetdState.servers) {
@@ -150,8 +176,9 @@ function startInetdCaptureServers(ztxConfLines, ztinScript) {
       sock.on('end', () => {
         const buf = Buffer.concat(chunks);
         if (buf.length > 0) {
-          inetdState.lastUploadedMd5 = sha256 ? crypto.createHash('md5').update(buf).digest('hex') : '';
+          inetdState.lastUploadedMd5 = crypto.createHash('md5').update(buf).digest('hex');
           inetdState.lastUploadedSize = buf.length;
+          if (inetdState.targetFile) virtualTmpFiles.set(inetdState.targetFile, buf);
           const baseName = path.basename(inetdState.targetFile || `inetd_${port}.bin`);
           const info = saveCapturedPayload(buf, {
             clientIp,
@@ -628,21 +655,16 @@ function startFtpServer() {
   });
 }
 
-let cachedZtMd5Manifest = null;
-function getZtMd5Manifest() {
-  if (cachedZtMd5Manifest !== null) return cachedZtMd5Manifest;
+function initVirtualZtFiles() {
+  if (virtualZtFiles !== null) return virtualZtFiles;
+  virtualZtFiles = new Map();
   const ztDir = path.resolve(__dirname, '..', '..', 'zt_work');
-  if (!fs.existsSync(ztDir)) {
-    cachedZtMd5Manifest = '';
-    return '';
-  }
-  const lines = [];
+  if (!fs.existsSync(ztDir)) return virtualZtFiles;
   const rootFiles = ['zt_a2.so', 'zt_theme.so', 'web.sh', 'web_start.sh', 'wifi.sh', 'zt_start.sh', 'camflip.sh', 'libsdk_camera_flipH.so'];
   for (const f of rootFiles) {
     const p = path.join(ztDir, f);
     if (fs.existsSync(p) && fs.statSync(p).isFile()) {
-      const h = crypto.createHash('md5').update(fs.readFileSync(p)).digest('hex');
-      lines.push(`${h}  ${f}`);
+      virtualZtFiles.set(f, crypto.createHash('md5').update(fs.readFileSync(p)).digest('hex'));
     }
   }
   const walk = (sub) => {
@@ -652,16 +674,44 @@ function getZtMd5Manifest() {
       const rel = `${sub}/${ent.name}`;
       if (ent.isDirectory()) walk(rel);
       else if (ent.isFile()) {
-        const h = crypto.createHash('md5').update(fs.readFileSync(path.join(ztDir, rel))).digest('hex');
-        lines.push(`${h}  ${rel}`);
+        virtualZtFiles.set(rel, crypto.createHash('md5').update(fs.readFileSync(path.join(ztDir, rel))).digest('hex'));
       }
     }
   };
   walk('www');
   walk('th');
   walk('fonts');
-  cachedZtMd5Manifest = lines.join('\r\n') + (lines.length ? '\r\n' : '');
-  return cachedZtMd5Manifest;
+  return virtualZtFiles;
+}
+
+function applyTarToVirtualZt(tarBuf) {
+  const files = initVirtualZtFiles();
+  let count = 0;
+  for (const ent of parseTarEntries(tarBuf)) {
+    const md5 = crypto.createHash('md5').update(ent.data).digest('hex');
+    files.set(ent.name, md5);
+    if (ent.name === 'www/zt_ver.txt') {
+      const firstLine = ent.data.toString('utf8').split(/\r?\n/)[0]?.trim().split(/\s+/)[0];
+      if (firstLine) virtualZtVer = firstLine;
+    }
+    count++;
+  }
+  return count;
+}
+
+function getZtMd5Manifest() {
+  const files = initVirtualZtFiles();
+  const lines = [];
+  const rootFiles = ['zt_a2.so', 'zt_theme.so', 'web.sh', 'web_start.sh', 'wifi.sh', 'zt_start.sh', 'camflip.sh', 'libsdk_camera_flipH.so'];
+  for (const f of rootFiles) {
+    if (files.has(f)) lines.push(`${files.get(f)}  ${f}`);
+  }
+  for (const [rel, md5] of files.entries()) {
+    if (rel.startsWith('www/') || rel.startsWith('th/') || rel.startsWith('fonts/')) {
+      lines.push(`${md5}  ${rel}`);
+    }
+  }
+  return lines.join('\r\n') + (lines.length ? '\r\n' : '');
 }
 
 // =========================================================
@@ -785,7 +835,7 @@ function startTelnetServer() {
 
           let out = '';
           if (/fb0\/modes/i.test(mainCmd)) out = 'U:1280x720p-0\r\n';
-          else if (/zt_ver\.txt/i.test(mainCmd)) out = `${bikeState.ver || 'full'}\r\n`;
+          else if (/zt_ver\.txt/i.test(mainCmd)) out = `${virtualZtVer || bikeState.ver || 'full'}\r\n`;
           else if (/grep.*zt_lic/i.test(mainCmd)) out = `${bikeState.lic || 'unlocked'}\r\n`;
           else if (/md5sum\s+\/usr\/bin\/Launcher/i.test(mainCmd)) out = 'e0a133c4326860b1c2a0e3a6e67972ee\r\n';
           else if (/ls\s+-l\s+\/usr\/bin\/Launcher/i.test(mainCmd)) out = '-rwxr-xr-x 1 root root 116957280 Jan  1  2026 /usr/bin/Launcher\r\n';
@@ -810,6 +860,35 @@ function startTelnetServer() {
             startInetdCaptureServers(ztxConfLines, ztinScript);
           } else if (/killall\s+inetd/i.test(mainCmd)) {
             stopInetdServers();
+          } else if (/^mv\s+([^\s;&]+)\s+([^\s;&]+).*echo\s+MV_OK/i.test(mainCmd)) {
+            const mMv = /^mv\s+([^\s;&]+)\s+([^\s;&]+)/i.exec(mainCmd);
+            if (mMv && virtualTmpFiles.has(mMv[1])) {
+              virtualTmpFiles.set(mMv[2], virtualTmpFiles.get(mMv[1]));
+              virtualTmpFiles.delete(mMv[1]);
+            }
+            out = 'MV_OK\r\n';
+          } else if (/tar\s+xf\s+\/tmp\/zt_pu\.tar\s+-C\s+\/etc\/zt/i.test(mainCmd)) {
+            if (virtualTmpFiles.has('/tmp/zt_pu.tar')) {
+              const cnt = applyTarToVirtualZt(virtualTmpFiles.get('/tmp/zt_pu.tar'));
+              console.log(`[VIRTUAL /etc/zt] applied zt_pu.tar (${cnt} files)`);
+            }
+            out = 'ZT_PU_2\r\n';
+          } else if (/tar\s+xf\s+\/tmp\/zt_wu\.tar\s+-C\s+\/tmp\/zt_wn/i.test(mainCmd)) {
+            if (virtualTmpFiles.has('/tmp/zt_wu.tar')) {
+              const cnt = applyTarToVirtualZt(virtualTmpFiles.get('/tmp/zt_wu.tar'));
+              console.log(`[VIRTUAL /etc/zt] applied zt_wu.tar (${cnt} files)`);
+            }
+            out = 'ZT_SYN_2\r\nZT_CP_2\r\n';
+          } else if (/mv\s+\/etc\/zt\/zt_a2\.so\.new\s+\/etc\/zt\/zt_a2\.so/i.test(mainCmd)) {
+            const soBuf = virtualTmpFiles.get('/etc/zt/zt_a2.so.new');
+            if (soBuf) {
+              const md5 = crypto.createHash('md5').update(soBuf).digest('hex');
+              const files = initVirtualZtFiles();
+              files.set('zt_a2.so', md5);
+              files.set('zt_theme.so', md5);
+              console.log(`[VIRTUAL /etc/zt] updated zt_a2.so & zt_theme.so (md5=${md5})`);
+            }
+            out = 'ZT_SU_2\r\n';
           }
           else if (/^uname\b/i.test(mainCmd)) out = 'Linux ZT-368G 4.9.118 armv7l GNU/Linux\r\n';
           else if (/^pwd$/i.test(mainCmd)) out = '/root\r\n';
@@ -822,9 +901,9 @@ function startTelnetServer() {
           else if (/cat\s+\/etc\/zt\/bootfail/i.test(mainCmd)) out = '0\r\n';
           else if (/ls\b.*\/etc\/zt/i.test(mainCmd)) out = 'fonts  th  www  theme  zt_start.sh  zt_theme.so  zt_ver.txt\r\n';
           else {
-            // Match ALL `... && echo <TOKEN>` occurrences in mainCmd (e.g. `ZT_SYN_$((1+1))` AND `ZT_CP_$((1+1))`)
+            // Match ALL `... && echo <TOKEN>` occurrences in mainCmd (excluding `echo ... > file` redirects)
             const tokens = [];
-            for (const m of mainCmd.matchAll(/&&\s*echo\s+([^\s;|]+)/gi)) {
+            for (const m of mainCmd.matchAll(/&&\s*echo\s+([^\s;|>]+)(?!\s*>)/gi)) {
               const tok = m[1]
                 .replace(/\$\(\((\d+)\+(\d+)\)\)/g, (_, a, b) => String(Number(a) + Number(b)))
                 .replace(/""|''/g, '')
