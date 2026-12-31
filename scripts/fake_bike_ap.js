@@ -425,6 +425,10 @@ function startTelnetServer() {
       let savedFile = '';
 
       const flushSession = () => {
+        if (lineBuf.trim()) {
+          lines.push(`# ${lineBuf}`);
+          lineBuf = '';
+        }
         if (lines.length === 0) return;
         const buf = Buffer.from(lines.join('\n') + '\n', 'utf8');
         const info = saveCapturedPayload(buf, {
@@ -439,17 +443,19 @@ function startTelnetServer() {
         savedFile = info.fileName;
       };
 
-      sock.write('\r\nZT-368G login: ');
+      // Real Zontes 368G BusyBox telnetd drops straight to root shell (# ) with NO login/password!
+      stage = 'shell';
+      sock.write('\r\nBusyBox v1.31.1 () built-in shell (ash)\r\n# ');
       pushLog({
         source: 'telnet',
         method: 'TELNET',
         clientIp,
-        url: `tcp://:${TELNET_PORT} (connected)`,
+        url: `tcp://:${TELNET_PORT} (connected - no password)`,
         path: '/telnet',
         query: {},
         headers: {},
         bodyLen: 0,
-        bodyPreview: 'Client connected to fake Telnet port 23',
+        bodyPreview: 'Client connected to passwordless fake Telnet port 23 (# )',
         savedFiles: [],
       });
 
@@ -466,58 +472,26 @@ function startTelnetServer() {
         lineBuf = parts.pop() || '';
         for (const rawLine of parts) {
           const line = rawLine.trim();
-          if (stage === 'login') {
-            lines.push(`[LOGIN] ${line}`);
-            pushLog({
-              source: 'telnet',
-              method: 'TELNET',
-              clientIp,
-              url: 'LOGIN',
-              path: '/telnet/login',
-              query: {},
-              headers: {},
-              bodyLen: line.length,
-              bodyPreview: `username: ${line}`,
-              savedFiles: [],
-            });
-            stage = 'pass';
-            sock.write('Password: ');
-          } else if (stage === 'pass') {
-            lines.push('[PASSWORD] (received, masked)');
-            pushLog({
-              source: 'telnet',
-              method: 'TELNET',
-              clientIp,
-              url: 'PASSWORD',
-              path: '/telnet/password',
-              query: {},
-              headers: {},
-              bodyLen: line.length,
-              bodyPreview: `password length: ${line.length} chars (masked)`,
-              savedFiles: [],
-            });
-            stage = 'shell';
-            sock.write('\r\nBusyBox v1.31.1 () built-in shell (ash)\r\n# ');
-          } else {
-            lines.push(`# ${rawLine}`);
-            pushLog({
-              source: 'telnet',
-              method: 'TELNET',
-              clientIp,
-              url: line.slice(0, 120) || '(enter)',
-              path: '/telnet/cmd',
-              query: {},
-              headers: {},
-              bodyLen: rawLine.length,
-              bodyPreview: rawLine.slice(0, 600),
-              savedFiles: [],
-            });
-            if (/^uname/i.test(line)) sock.write('Linux ZT-368G 4.9.118 armv7l GNU/Linux\r\n# ');
-            else if (/^pwd$/i.test(line)) sock.write('/root\r\n# ');
-            else if (/^df\b/i.test(line)) sock.write('/dev/mmcblk0p5  262144  119344  142800  46%  /etc/zt\r\n# ');
-            else if (/^exit$/i.test(line)) { sock.write('bye\r\n'); sock.end(); }
-            else sock.write('# ');
-          }
+          lines.push(`# ${rawLine}`);
+          pushLog({
+            source: 'telnet',
+            method: 'TELNET',
+            clientIp,
+            url: line.slice(0, 120) || '(enter)',
+            path: '/telnet/cmd',
+            query: {},
+            headers: {},
+            bodyLen: rawLine.length,
+            bodyPreview: rawLine.slice(0, 600),
+            savedFiles: [],
+          });
+          if (/^uname/i.test(line)) sock.write('Linux ZT-368G 4.9.118 armv7l GNU/Linux\r\n# ');
+          else if (/^pwd$/i.test(line)) sock.write('/root\r\n# ');
+          else if (/^id$/i.test(line)) sock.write('uid=0(root) gid=0(root)\r\n# ');
+          else if (/^df\b/i.test(line)) sock.write('/dev/mmcblk0p5  262144  119344  142800  46%  /etc/zt\r\n# ');
+          else if (/^cat \/etc\/zt\/theme$/i.test(line)) sock.write(`${bikeState.theme}\r\n# `);
+          else if (/^exit$/i.test(line)) { sock.write('bye\r\n'); sock.end(); }
+          else sock.write('# ');
         }
       });
 
