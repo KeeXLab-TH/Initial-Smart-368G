@@ -528,6 +528,42 @@ function startFtpServer() {
   });
 }
 
+let cachedZtMd5Manifest = null;
+function getZtMd5Manifest() {
+  if (cachedZtMd5Manifest !== null) return cachedZtMd5Manifest;
+  const ztDir = path.resolve(__dirname, '..', '..', 'zt_work');
+  if (!fs.existsSync(ztDir)) {
+    cachedZtMd5Manifest = '';
+    return '';
+  }
+  const lines = [];
+  const rootFiles = ['zt_a2.so', 'zt_theme.so', 'web.sh', 'web_start.sh', 'wifi.sh', 'zt_start.sh', 'camflip.sh', 'libsdk_camera_flipH.so'];
+  for (const f of rootFiles) {
+    const p = path.join(ztDir, f);
+    if (fs.existsSync(p) && fs.statSync(p).isFile()) {
+      const h = crypto.createHash('md5').update(fs.readFileSync(p)).digest('hex');
+      lines.push(`${h}  ${f}`);
+    }
+  }
+  const walk = (sub) => {
+    const dir = path.join(ztDir, sub);
+    if (!fs.existsSync(dir)) return;
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = `${sub}/${ent.name}`;
+      if (ent.isDirectory()) walk(rel);
+      else if (ent.isFile()) {
+        const h = crypto.createHash('md5').update(fs.readFileSync(path.join(ztDir, rel))).digest('hex');
+        lines.push(`${h}  ${rel}`);
+      }
+    }
+  };
+  walk('www');
+  walk('th');
+  walk('fonts');
+  cachedZtMd5Manifest = lines.join('\r\n') + (lines.length ? '\r\n' : '');
+  return cachedZtMd5Manifest;
+}
+
 // =========================================================
 // 2. OPTIONAL FAKE TELNET CAPTURE SERVER (Port 23)
 // =========================================================
@@ -626,26 +662,34 @@ function startTelnetServer() {
           });
           if (/^exit$/i.test(line)) { sock.write('bye\r\n'); sock.end(); continue; }
 
-          // Extract trailing `; echo ...` or `&& echo ...` marker (e.g. `echo ZT_D""ONE_791952`)
+          // Extract ONLY the final `; echo ZT_D""ONE_...` (or last `; echo ...`) so `&& echo 1 || echo 0; echo ZT_DONE_...` is not misparsed
           let mainCmd = line;
           let echoMarker = '';
-          const echoMatch = /(?:;|&&)\s*echo\s+(.+?)\s*$/i.exec(line);
-          if (echoMatch) {
-            mainCmd = line.slice(0, echoMatch.index).trim();
-            echoMarker = echoMatch[1].replace(/""|''/g, '').replace(/^["']|["']$/g, '');
-          } else if (/^echo\s+(.+)$/i.test(line)) {
-            mainCmd = '';
-            echoMarker = line.replace(/^echo\s+/i, '').replace(/""|''/g, '').replace(/^["']|["']$/g, '');
+          const ztDoneMatch = /(?:;|&&)\s*(?:true\s*;\s*)?echo\s+(ZT_D["']{0,2}ONE_[0-9]+)\s*$/i.exec(line);
+          if (ztDoneMatch) {
+            mainCmd = line.slice(0, ztDoneMatch.index).trim();
+            echoMarker = ztDoneMatch[1].replace(/""|''/g, '');
+          } else {
+            const echoMatch = /.*\s*(?:;|&&)\s*echo\s+([^\s;|&]+)\s*$/i.exec(line);
+            if (echoMatch) {
+              const idx = line.lastIndexOf('echo ');
+              mainCmd = line.slice(0, idx).replace(/[;&\s]+$/, '').trim();
+              echoMarker = echoMatch[1].replace(/""|''/g, '').replace(/^["']|["']$/g, '');
+            } else if (/^echo\s+(.+)$/i.test(line)) {
+              mainCmd = '';
+              echoMarker = line.replace(/^echo\s+/i, '').replace(/""|''/g, '').replace(/^["']|["']$/g, '');
+            }
           }
 
           let out = '';
           if (/fb0\/modes/i.test(mainCmd)) out = 'U:1280x720p-0\r\n';
-          else if (/zt_ver\.txt/i.test(mainCmd)) out = `${bikeState.ver || '78'}\r\n`;
+          else if (/zt_ver\.txt/i.test(mainCmd)) out = `${bikeState.ver || 'full'}\r\n`;
           else if (/grep.*zt_lic/i.test(mainCmd)) out = `${bikeState.lic || 'unlocked'}\r\n`;
           else if (/md5sum\s+\/usr\/bin\/Launcher/i.test(mainCmd)) out = 'e0a133c4326860b1c2a0e3a6e67972ee\r\n';
           else if (/ls\s+-l\s+\/usr\/bin\/Launcher/i.test(mainCmd)) out = '-rwxr-xr-x 1 root root 116957280 Jan  1  2026 /usr/bin/Launcher\r\n';
           else if (/JC_/.test(mainCmd) && /Launcher/i.test(mainCmd)) out = 'JC_368GV25\r\nJC_368GV25_V\r\nJC_5T3_V\r\nJC_703T25\r\nJC_703T25_V\r\n';
           else if (/_ZN13SerialManager4dataE/.test(mainCmd)) out = 'YES\r\n';
+          else if (/cd\s+\/etc\/zt\b.*md5sum/i.test(mainCmd)) out = getZtMd5Manifest();
           else if (/&&\s*echo\s+1\s*\|\|\s*echo\s+0/i.test(mainCmd)) out = '0\r\n';
           else if (/&&\s*echo\s+YES\s*\|\|\s*echo\s+NO/i.test(mainCmd)) out = 'YES\r\n';
           else if (/df\s+-k\s+\/etc\/zt.*cut\s+-d/i.test(mainCmd)) out = `${bikeState.free || '142800'}\r\n`;
@@ -661,7 +705,7 @@ function startTelnetServer() {
           else if (/ls\b.*\/etc\/zt/i.test(mainCmd)) out = 'fonts  th  www  theme  zt_start.sh  zt_theme.so  zt_ver.txt\r\n';
 
           if (echoMarker) out += `${echoMarker}\r\n`;
-          console.log(`[TELNET OUT] ${clientIp} -> ${JSON.stringify(out)}`);
+          console.log(`[TELNET OUT] ${clientIp} -> ${out.length > 160 ? `${out.length} B (...${JSON.stringify(out.slice(-40))})` : JSON.stringify(out)}`);
           sock.write(`${out}# `);
         }
       });
