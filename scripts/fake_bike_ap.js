@@ -652,7 +652,7 @@ Write-Output "OK|$($mgr.GetCurrentAccessPointConfiguration().Ssid)"
   // Wait briefly for virtual adapter IP assignment
   await new Promise((r) => setTimeout(r, 1500));
   const ifaces = getLocalInterfaces();
-  const hsIf = ifaces.find((x) => x.isHotspotLikely);
+  const hsIf = ifaces.find((x) => x.isHotspotLikely) || ifaces.find((x) => x.address === '192.168.137.1');
   hotspotState.hotspotIp = hsIf ? hsIf.address : '192.168.137.1';
 
   if (bind19216831 && hsIf) {
@@ -661,11 +661,18 @@ Write-Output "OK|$($mgr.GetCurrentAccessPointConfiguration().Ssid)"
       hotspotState.bound19216831 = false;
       extraMsg = ' (หมายเหตุ: ยังไม่ได้ผูก IP 192.168.3.1 เพราะไม่ได้รันด้วยสิทธิ์ Admin — ตอนนี้ใช้งานได้ที่ ' + hotspotState.hotspotIp + ':' + HTTP_PORT + ')';
     } else {
-      const bindPs = `netsh interface ipv4 add address name="${hsIf.name}" address=192.168.3.1 mask=255.255.255.0 store=active`;
-      const bRes = await runPowerShell(bindPs, 10000);
-      if (bRes.ok || /already exists/i.test(bRes.stdout + bRes.stderr)) {
+      const bindPs = `
+netsh interface ipv4 add address name="${hsIf.name}" address=192.168.3.1 mask=255.255.255.0 store=active | Out-Null
+netsh advfirewall firewall delete rule name="ZontesFakeBike8080" 2>$null | Out-Null
+netsh advfirewall firewall add rule name="ZontesFakeBike8080" dir=in action=allow protocol=TCP localport=${HTTP_PORT} profile=any | Out-Null
+netsh advfirewall firewall delete rule name="ZontesFakeBike23" 2>$null | Out-Null
+netsh advfirewall firewall add rule name="ZontesFakeBike23" dir=in action=allow protocol=TCP localport=${TELNET_PORT} profile=any | Out-Null
+`;
+      const bRes = await runPowerShell(bindPs, 12000);
+      if (bRes.ok || /already exists/i.test(bRes.stdout + bRes.stderr) || getLocalInterfaces().some((x) => x.address === '192.168.3.1')) {
         hotspotState.bound19216831 = true;
-        extraMsg = ' + ผูก IP 192.168.3.1 สำเร็จ!';
+        hotspotState.hotspotIp = '192.168.3.1';
+        extraMsg = ' (ผูก IP 192.168.3.1 + เปิด Firewall พอร์ต 8080/23 สำเร็จ!)';
       } else {
         hotspotState.bound19216831 = false;
         extraMsg = ` (ผูก IP 192.168.3.1 ไม่สำเร็จ: ${bRes.stderr || bRes.stdout})`;
@@ -674,7 +681,7 @@ Write-Output "OK|$($mgr.GetCurrentAccessPointConfiguration().Ssid)"
   }
 
   hotspotState.busy = false;
-  hotspotState.lastMessage = `เปิด Wi-Fi "${hotspotState.ssid}" สำเร็จ! IP: ${hotspotState.hotspotIp}:${HTTP_PORT}${extraMsg}`;
+  hotspotState.lastMessage = `เปิด Wi-Fi "${hotspotState.ssid}" สำเร็จ! พร้อมรับที่ http://${hotspotState.hotspotIp}:${HTTP_PORT}${extraMsg}`;
   return { ok: true, message: hotspotState.lastMessage, hotspot: { ...hotspotState } };
 }
 
