@@ -112,7 +112,15 @@ export default function App() {
   const [userBgName, setUserBgName] = useState('');
   const [otaInfo, setOtaInfo] = useState({ status: 'พร้อมเช็กเวอร์ชันล่าสุดจาก GitHub', version: '', url: '' });
   const [otaBusy, setOtaBusy] = useState(false);
-  const [btState, setBtState] = useState({ connected: false, name: '', supported: typeof navigator !== 'undefined' && !!navigator.bluetooth, device: null });
+  const isNativeApp = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
+  const [btState, setBtState] = useState({
+    connected: false,
+    name: '',
+    supported: isNativeApp || (typeof navigator !== 'undefined' && !!navigator.bluetooth),
+    native: isNativeApp,
+    device: null,
+    deviceId: '',
+  });
   const [ztWifi, setZtWifi] = useState({ checked: false, ok: false, label: 'กำลังตรวจ Wi-Fi ZT…' });
   const [turnSignal, setTurnSignal] = useState('off'); // 'off' | 'l' | 'r'
   const [camView, setCamView] = useState('frame'); // 'frame' | 'full'
@@ -229,16 +237,58 @@ export default function App() {
   }
 
   async function toggleBluetooth() {
-    if (btState.connected && btState.device) {
-      try { btState.device.gatt.disconnect(); } catch {}
-      setBtState((p) => ({ ...p, connected: false, name: '', device: null }));
+    const isNative = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
+
+    // Disconnect if already connected
+    if (btState.connected) {
+      if (btState.native && btState.deviceId) {
+        try {
+          const { BleClient } = await import('@capacitor-community/bluetooth-le');
+          await BleClient.disconnect(btState.deviceId);
+        } catch {}
+      } else if (btState.device) {
+        try { btState.device.gatt.disconnect(); } catch {}
+      }
+      setBtState((p) => ({ ...p, connected: false, name: '', device: null, deviceId: '' }));
       notify('ตัดการเชื่อมต่อ Bluetooth แล้ว');
       return;
     }
+
+    // Native iOS / Android BLE via @capacitor-community/bluetooth-le
+    if (isNative) {
+      try {
+        const { BleClient } = await import('@capacitor-community/bluetooth-le');
+        await BleClient.initialize({ androidNeverForLocation: true });
+        notify('กำลังสแกนหา Bluetooth รถ...');
+        const device = await BleClient.requestDevice({ allowDuplicates: false });
+        if (!device) return;
+        await BleClient.connect(device.deviceId, () => {
+          setBtState((p) => ({ ...p, connected: false, name: '', device: null, deviceId: '' }));
+          notify('Bluetooth ตัดการเชื่อมต่อแล้ว', 'warn');
+        });
+        const devName = device.name || 'Zontes 368G BT';
+        setBtState({ connected: true, name: devName, supported: true, native: true, device: null, deviceId: device.deviceId });
+        notify(`เชื่อมต่อ Bluetooth: ${devName}`);
+      } catch (e) {
+        const msg = String(e?.message || e || '');
+        if (!/cancel/i.test(msg)) {
+          setPopup({
+            title: 'เชื่อมต่อ Bluetooth ไม่สำเร็จ',
+            body: `กรุณาเปิด Bluetooth ในตั้งค่า iPhone และอนุญาตสิทธิ์ Bluetooth ให้แอป Initial Zontes SMART (${msg || 'ไม่พบอุปกรณ์'})`,
+            kind: 'orange',
+            confirmText: 'ตกลง',
+            onConfirm: () => setPopup(null),
+          });
+        }
+      }
+      return;
+    }
+
+    // Web Bluetooth fallback (Chrome / Edge on Android / PC)
     if (!navigator.bluetooth) {
       setPopup({
         title: 'เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth',
-        body: 'iOS Safari ยังไม่เปิด Web Bluetooth · กรุณาเปิดใช้ Chrome / Edge บน Android หรือ PC เพื่อสแกนเชื่อมต่อ Bluetooth ของรถ (ส่วนการเช็ก Wi-Fi ZT_* ใช้งานได้ทุกเครื่องครับ)',
+        body: 'iOS Safari ยังไม่เปิด Web Bluetooth · หากต้องการใช้ Bluetooth บน iPhone กรุณาติดตั้งแอป Initial Zontes SMART (.ipa) หรือเปิดผ่าน Chrome / Edge บน Android/PC',
         kind: 'orange',
         confirmText: 'เข้าใจแล้ว',
         onConfirm: () => setPopup(null),
@@ -248,12 +298,12 @@ export default function App() {
     try {
       const dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true });
       dev.addEventListener('gattserverdisconnected', () => {
-        setBtState((p) => ({ ...p, connected: false, name: '', device: null }));
+        setBtState((p) => ({ ...p, connected: false, name: '', device: null, deviceId: '' }));
       });
       if (dev.gatt) {
         try { await dev.gatt.connect(); } catch {}
       }
-      setBtState({ connected: true, name: dev.name || 'Zontes BT', supported: true, device: dev });
+      setBtState({ connected: true, name: dev.name || 'Zontes BT', supported: true, native: false, device: dev, deviceId: '' });
       notify(`เชื่อมต่อ Bluetooth: ${dev.name || 'Zontes BT'}`);
     } catch (e) {
       if (e && e.name !== 'NotFoundError') notify('เชื่อมต่อ Bluetooth ไม่สำเร็จ', 'warn');
@@ -611,7 +661,11 @@ export default function App() {
                   {Ico.palette}
                 </button>
                 <div className="bike-theme-chip" onClick={() => navigate(`/emulator/${activeBikeTheme}`)}>
-                  <img src={`/f/t_${activeBikeTheme}.jpg`} alt={activeBikeTheme} />
+                  <img
+                    src={`${ASSET_BASE}t/t_${activeBikeTheme}.jpg`}
+                    alt={activeBikeTheme}
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                  />
                   <div>
                     <small>ธีมบนจอรถตอนนี้</small>
                     <b>{THEME_LABELS[activeBikeTheme] || activeBikeTheme}</b>
@@ -635,7 +689,7 @@ export default function App() {
                 <div className={`conn-tile ${btState.connected ? 'active' : ''}`}>
                   <div className="conn-tile-head"><span>Bluetooth</span><span>{Ico.bolt}</span></div>
                   <b>{btState.connected ? btState.name : 'ยังไม่เชื่อมต่อ'}</b>
-                  <small>{btState.supported ? 'สแกนหาสัญญาณรถผ่าน Web BT' : 'ใช้ได้บน Chrome / Edge'}</small>
+                  <small>{btState.native ? 'สแกน Bluetooth ผ่านแอป iOS โดยตรง' : btState.supported ? 'สแกนหาสัญญาณรถผ่าน Web BT' : 'ใช้ผ่านแอป .ipa หรือ Chrome / Edge'}</small>
                   <button className={`btn ${btState.connected ? 'btn-orange' : 'btn-navy'}`} onClick={toggleBluetooth}>
                     {btState.connected ? 'ตัดการเชื่อมต่อ' : 'เชื่อมต่อ Bluetooth'}
                   </button>
@@ -724,8 +778,17 @@ export default function App() {
               return (
                 <div key={id} className={`tcard ${isNow ? 'active' : ''}`}>
                   <div className="tcard-img" onClick={() => navigate(`/emulator/${id}`, id)}>
-                    <img src={`/f/t_${id}.jpg`} alt={THEME_LABELS[id] || id} loading="lazy"
-                      onError={(e) => { e.currentTarget.src = `/th/${id}/ride_t.png`; }} />
+                    <img
+                      src={`${ASSET_BASE}t/t_${id}.jpg`}
+                      alt={THEME_LABELS[id] || id}
+                      loading="lazy"
+                      onError={(e) => {
+                        if (!e.currentTarget.dataset.fb) {
+                          e.currentTarget.dataset.fb = '1';
+                          e.currentTarget.src = `${ASSET_BASE}t/t_bighex.jpg`;
+                        }
+                      }}
+                    />
                     <span className={`tcard-badge ${isNow ? 'now' : ''}`}>
                       {isNow ? 'ใช้อยู่บนรถ' : categoryOf(id).toUpperCase()}
                     </span>
@@ -926,7 +989,16 @@ export default function App() {
                 <input type="text" value={bikeIp} onChange={(e) => setBikeIp(e.target.value)} placeholder="http://192.168.3.1:8080" />
               )}
               <div className="selected-preview">
-                <img src={`/f/t_${themeId}.jpg`} alt={themeId} />
+                <img
+                  src={`${ASSET_BASE}t/t_${themeId}.jpg`}
+                  alt={themeId}
+                  onError={(e) => {
+                    if (!e.currentTarget.dataset.fb) {
+                      e.currentTarget.dataset.fb = '1';
+                      e.currentTarget.src = `${ASSET_BASE}t/t_bighex.jpg`;
+                    }
+                  }}
+                />
                 <div style={{ flex: 1 }}>
                   <b>{THEME_LABELS[themeId] || themeId}</b>
                   <span>โหมด: {mode === 's' ? 'SPORT (_s)' : 'TOUR (_t)'}</span>

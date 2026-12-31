@@ -36,7 +36,7 @@ jobs:
       - name: Install npm packages & Capacitor iOS
         run: |
           npm ci
-          npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6
+          npm install --no-save @capacitor/cli@6 @capacitor/ios@6
 
       - name: Build React + WASM web app
         run: npm run build
@@ -45,11 +45,35 @@ jobs:
         run: |
           npx cap add ios
           npx cap sync ios
+
+          # Inject 1024x1024 RGB App Icon from Logo.png
+          ICON_DIR=ios/App/App/Assets.xcassets/AppIcon.appiconset
+          mkdir -p "$ICON_DIR"
+          cp resources/icon.png "$ICON_DIR/AppIcon-512@2x.png"
+          cat > "$ICON_DIR/Contents.json" <<'EOF'
+          {
+            "images" : [
+              {
+                "filename" : "AppIcon-512@2x.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          EOF
+
           PLIST=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Initial Zontes SMART'" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 'Initial Zontes SMART'" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Connect to Zontes 368G Wi-Fi (192.168.3.1) for themes and telemetry.'" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :NSBluetoothAlwaysUsageDescription string 'Connect to Zontes 368G Bluetooth.'" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSBluetoothPeripheralUsageDescription string 'Connect to Zontes 368G Bluetooth.'" "$PLIST" || true
 
       - name: Build unsigned iOS app
         run: |
