@@ -596,6 +596,7 @@ async function startWindowsHotspot(ssid, password, bind19216831 = false) {
     return { ok: false, message: hotspotState.lastMessage };
   }
 
+  const adminNow = await checkIsAdmin();
   const escSsid = hotspotState.ssid.replace(/'/g, "''");
   const escPass = hotspotState.password.replace(/'/g, "''");
 
@@ -627,6 +628,27 @@ $profile = [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConn
 if (-not $profile) { throw 'NO_INTERNET_PROFILE: Windows Mobile Hotspot ต้องมีการเชื่อมต่ออินเทอร์เน็ตหลัก (Wi-Fi หรือ LAN) อย่างน้อย 1 ช่อง' }
 
 $mgr = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager]::CreateFromConnectionProfile($profile)
+try {
+  if ($mgr.TetheringOperationalState -eq 'On') {
+    $null = AwaitOp ($mgr.StopTetheringAsync()) ([Windows.Networking.NetworkOperators.NetworkOperatorTetheringOperationResult])
+    Start-Sleep -Milliseconds 600
+  }
+} catch {}
+
+${bind19216831 && adminNow ? `
+# Set Windows Mobile Hotspot native IP/DHCP scope to 192.168.3.1 (so phone gets 192.168.3.x & Gateway 192.168.3.1)
+$saPath = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters'
+Set-ItemProperty -Path $saPath -Name 'ScopeAddress' -Value '192.168.3.1'
+Set-ItemProperty -Path $saPath -Name 'ScopeAddressBackup' -Value '192.168.3.1'
+try { Restart-Service -Name 'icssvc' -Force -ErrorAction SilentlyContinue } catch {}
+Start-Sleep -Milliseconds 700
+$mgr = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager]::CreateFromConnectionProfile($profile)
+netsh advfirewall firewall delete rule name="ZontesFakeBike8080" 2>$null | Out-Null
+netsh advfirewall firewall add rule name="ZontesFakeBike8080" dir=in action=allow protocol=TCP localport=${HTTP_PORT} profile=any | Out-Null
+netsh advfirewall firewall delete rule name="ZontesFakeBike23" 2>$null | Out-Null
+netsh advfirewall firewall add rule name="ZontesFakeBike23" dir=in action=allow protocol=TCP localport=${TELNET_PORT} profile=any | Out-Null
+` : ''}
+
 $cfg = $mgr.GetCurrentAccessPointConfiguration()
 $cfg.Ssid = '${escSsid}'
 $cfg.Passphrase = '${escPass}'
@@ -638,7 +660,7 @@ if ($res.Status -ne 'Success') {
 Write-Output "OK|$($mgr.GetCurrentAccessPointConfiguration().Ssid)"
 `;
 
-  const result = await runPowerShell(ps, 25000);
+  const result = await runPowerShell(ps, 30000);
   if (!result.ok) {
     hotspotState.active = false;
     hotspotState.busy = false;
@@ -647,37 +669,23 @@ Write-Output "OK|$($mgr.GetCurrentAccessPointConfiguration().Ssid)"
   }
 
   hotspotState.active = true;
-  let extraMsg = '';
-
-  // Wait briefly for virtual adapter IP assignment
   await new Promise((r) => setTimeout(r, 1500));
   const ifaces = getLocalInterfaces();
+  const has31 = ifaces.some((x) => x.address === '192.168.3.1');
   const hsIf = ifaces.find((x) => x.isHotspotLikely) || ifaces.find((x) => x.address === '192.168.137.1');
-  hotspotState.hotspotIp = hsIf ? hsIf.address : '192.168.137.1';
 
-  if (bind19216831 && hsIf) {
-    const adminNow = await checkIsAdmin();
-    if (!adminNow) {
-      hotspotState.bound19216831 = false;
-      extraMsg = ' (หมายเหตุ: ยังไม่ได้ผูก IP 192.168.3.1 เพราะไม่ได้รันด้วยสิทธิ์ Admin — ตอนนี้ใช้งานได้ที่ ' + hotspotState.hotspotIp + ':' + HTTP_PORT + ')';
-    } else {
-      const bindPs = `
-netsh interface ipv4 add address name="${hsIf.name}" address=192.168.3.1 mask=255.255.255.0 store=active | Out-Null
-netsh advfirewall firewall delete rule name="ZontesFakeBike8080" 2>$null | Out-Null
-netsh advfirewall firewall add rule name="ZontesFakeBike8080" dir=in action=allow protocol=TCP localport=${HTTP_PORT} profile=any | Out-Null
-netsh advfirewall firewall delete rule name="ZontesFakeBike23" 2>$null | Out-Null
-netsh advfirewall firewall add rule name="ZontesFakeBike23" dir=in action=allow protocol=TCP localport=${TELNET_PORT} profile=any | Out-Null
-`;
-      const bRes = await runPowerShell(bindPs, 12000);
-      if (bRes.ok || /already exists/i.test(bRes.stdout + bRes.stderr) || getLocalInterfaces().some((x) => x.address === '192.168.3.1')) {
-        hotspotState.bound19216831 = true;
-        hotspotState.hotspotIp = '192.168.3.1';
-        extraMsg = ' (ผูก IP 192.168.3.1 + เปิด Firewall พอร์ต 8080/23 สำเร็จ!)';
-      } else {
-        hotspotState.bound19216831 = false;
-        extraMsg = ` (ผูก IP 192.168.3.1 ไม่สำเร็จ: ${bRes.stderr || bRes.stdout})`;
-      }
-    }
+  let extraMsg = '';
+  if (has31) {
+    hotspotState.bound19216831 = true;
+    hotspotState.hotspotIp = '192.168.3.1';
+    extraMsg = ' (ตั้งวง Hotspot เป็น 192.168.3.1 + เปิด Firewall พอร์ต 8080/23 แล้ว!)';
+  } else if (bind19216831 && !adminNow) {
+    hotspotState.bound19216831 = false;
+    hotspotState.hotspotIp = hsIf ? hsIf.address : '192.168.137.1';
+    extraMsg = ' (ยังไม่ได้ผูก 192.168.3.1 เพราะไม่ได้รันด้วยสิทธิ์ Admin)';
+  } else {
+    hotspotState.bound19216831 = false;
+    hotspotState.hotspotIp = hsIf ? hsIf.address : '192.168.137.1';
   }
 
   hotspotState.busy = false;
@@ -687,6 +695,7 @@ netsh advfirewall firewall add rule name="ZontesFakeBike23" dir=in action=allow 
 
 async function stopWindowsHotspot() {
   hotspotState.busy = true;
+  const adminNow = await checkIsAdmin();
   const ps = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -702,16 +711,22 @@ function AwaitOp($op, $type) {
   return $t.Result
 }
 $profile = [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()
-if (-not $profile) { exit 0 }
-$mgr = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager]::CreateFromConnectionProfile($profile)
-$null = AwaitOp ($mgr.StopTetheringAsync()) ([Windows.Networking.NetworkOperators.NetworkOperatorTetheringOperationResult])
+if ($profile) {
+  $mgr = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager]::CreateFromConnectionProfile($profile)
+  $null = AwaitOp ($mgr.StopTetheringAsync()) ([Windows.Networking.NetworkOperators.NetworkOperatorTetheringOperationResult])
+}
+${adminNow ? `
+$saPath = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters'
+Set-ItemProperty -Path $saPath -Name 'ScopeAddress' -Value '192.168.137.1'
+Set-ItemProperty -Path $saPath -Name 'ScopeAddressBackup' -Value '192.168.137.1'
+` : ''}
 Write-Output 'STOPPED'
 `;
   await runPowerShell(ps, 15000);
   hotspotState.active = false;
   hotspotState.bound19216831 = false;
   hotspotState.busy = false;
-  hotspotState.lastMessage = 'ปิด Wi-Fi Hotspot แล้ว';
+  hotspotState.lastMessage = 'ปิด Wi-Fi Hotspot และคืนค่า IP เดิมแล้ว';
   return { ok: true, message: hotspotState.lastMessage, hotspot: { ...hotspotState } };
 }
 
