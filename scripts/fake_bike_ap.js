@@ -888,7 +888,16 @@ function startTelnetServer() {
               files.set('zt_theme.so', md5);
               console.log(`[VIRTUAL /etc/zt] updated zt_a2.so & zt_theme.so (md5=${md5})`);
             }
-            out = 'ZT_SU_2\r\n';
+            if (/touch\s+\/etc\/zt\/enable/i.test(mainCmd)) bikeState.enable = '1';
+            const tokens = [];
+            for (const m of mainCmd.matchAll(/&&\s*echo\s+([^\s;|>]+)(?!\s*>)/gi)) {
+              const tok = m[1]
+                .replace(/\$\(\((\d+)\+(\d+)\)\)/g, (_, a, b) => String(Number(a) + Number(b)))
+                .replace(/""|''/g, '')
+                .replace(/^["']|["']$/g, '');
+              if (tok) tokens.push(tok);
+            }
+            out = (tokens.length ? tokens.join('\r\n') : 'ZT_SU_2') + '\r\n';
           }
           else if (/^uname\b/i.test(mainCmd)) out = 'Linux ZT-368G 4.9.118 armv7l GNU/Linux\r\n';
           else if (/^pwd$/i.test(mainCmd)) out = '/root\r\n';
