@@ -258,11 +258,12 @@ export default function DashboardCanvas({
           totalW += p.w + p.gap;
         }
         const availW = Math.max(20, r.w || 1280);
-        const scale = (b3 !== 0 && totalW > availW) ? (availW / totalW) : 1;
+        const effB3 = (themeId === 'camp' || themeId === 'camp_th') ? 1 : b3;
+        const scale = (effB3 !== 0 && totalW > availW) ? (availW / totalW) : 1;
         let cx = r.x;
-        if (b3 === 1) {
+        if (effB3 === 1) {
           cx = r.x + (availW - totalW * scale) / 2;
-        } else if (b3 === 2) {
+        } else if (effB3 === 2) {
           cx = r.x + availW - totalW * scale;
         } else {
           cx = r.x + (r.padX || 0);
