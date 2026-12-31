@@ -60,15 +60,22 @@ jobs:
 
       - name: Initialize & sync Capacitor iOS project
         run: |
+          rm -rf ios build
           # cap add ios runs pod install automatically before we can patch Podfile, so allow it to finish creating ios/
           npx cap add ios || true
-          echo "=== Podfile BEFORE ==="
-          cat ios/App/Podfile
-          # Raise iOS deployment target to 14.0 (required by @capgo/capacitor-updater >= 13.4)
-          perl -i -pe "s/^#?\s*platform\s+:ios,\s*['\"]\d+(?:\.\d+)?['\"]/platform :ios, '14.0'/" ios/App/Podfile
-          perl -i -pe "s/IPHONEOS_DEPLOYMENT_TARGET = \d+(?:\.\d+)?;/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/g" ios/App/App.xcodeproj/project.pbxproj
-          echo "=== Podfile AFTER ==="
-          cat ios/App/Podfile
+          # Raise iOS deployment target to 15.0 (required by Xcode 27.x and @capgo/capacitor-updater)
+          perl -i -pe "s/^#?\s*platform\s+:ios,\s*['\"]\d+(?:\.\d+)?['\"]/platform :ios, '15.0'/" ios/App/Podfile
+          perl -i -pe "s/IPHONEOS_DEPLOYMENT_TARGET = \d+(?:\.\d+)?;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" ios/App/App.xcodeproj/project.pbxproj
+          cat >> ios/App/Podfile <<'EOF'
+
+          post_install do |installer|
+            installer.pods_project.targets.each do |target|
+              target.build_configurations.each do |config|
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+              end
+            end
+          end
+          EOF
           npx cap sync ios
 
           # Inject 1024x1024 RGB App Icon from Logo.png
@@ -107,6 +114,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
