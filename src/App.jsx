@@ -39,8 +39,14 @@ function categoryOf(id) {
   return 'graphic';
 }
 
+const ASSET_BASE = import.meta.env.BASE_URL || '/';
+const IPA_RELEASES_URL = 'https://github.com/KeeXLab-TH/Initial-Zontes-SMART/releases/latest';
+
 function parsePath(pathname) {
-  const clean = pathname.replace(/\/+$/, '') || '/';
+  let clean = pathname.replace(/\/+$/, '') || '/';
+  // Strip GitHub Pages subpath if hosted at /Initial-Zontes-SMART/
+  if (clean === '/Initial-Zontes-SMART') clean = '/';
+  else if (clean.startsWith('/Initial-Zontes-SMART/')) clean = clean.slice('/Initial-Zontes-SMART'.length) || '/';
   if (clean === '/themes') return { page: 'themes', theme: null };
   if (clean === '/emulator') return { page: 'emulator', theme: null };
   if (clean.startsWith('/emulator/')) return { page: 'emulator', theme: decodeURIComponent(clean.slice('/emulator/'.length)) };
@@ -135,10 +141,12 @@ export default function App() {
 
   function navigate(path, nextTheme) {
     if (nextTheme) setThemeId(nextTheme);
-    if (window.location.pathname !== path) {
-      window.history.pushState({}, '', path);
+    const prefix = window.location.pathname.startsWith('/Initial-Zontes-SMART') ? '/Initial-Zontes-SMART' : '';
+    const full = prefix + path;
+    if (window.location.pathname !== full) {
+      window.history.pushState({}, '', full);
     }
-    const r = parsePath(path);
+    const r = parsePath(full);
     setPage(r.page);
     if (r.theme) setThemeId(r.theme);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -286,7 +294,7 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const tj = await (await fetch('/themes_exact.json', { cache: 'no-store' })).json();
+        const tj = await (await fetch(`${ASSET_BASE}themes_exact.json`, { cache: 'no-store' })).json();
         setThemesExact(tj);
       } catch (e) {
         console.error(e);
@@ -502,7 +510,7 @@ export default function App() {
       <main className="login-shell">
         <form className="login-card" onSubmit={handleLogin}>
           <div className="login-brand">
-            <img src="/logo.png" alt="Initial Zontes SMART" />
+            <img src={`${ASSET_BASE}logo.png`} alt="Initial Zontes SMART" />
             <h1>Admin <span className="c-blue">Access</span></h1>
             <p>กรุณาล็อกอินเพื่อเข้าหน้าตั้งค่าขั้นสูง ({pageLabel})</p>
           </div>
@@ -556,7 +564,7 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand" onClick={() => navigate('/')}>
-            <img src="/logo.png" alt="Initial Zontes SMART" />
+            <img src={`${ASSET_BASE}logo.png`} alt="Initial Zontes SMART" />
             <div>
               <div className="brand-title">Initial <span className="c-blue">Zontes</span> <span className="c-orange">SMART</span></div>
               <div className="brand-sub">TFT 1280×720 · Rust WebAssembly</div>
@@ -598,7 +606,7 @@ export default function App() {
               </div>
 
               <div className="bike-showcase">
-                <img src="/368G-Black.png" alt="Zontes 368G Extra Black" />
+                <img src={`${ASSET_BASE}368G-Black.png`} alt="Zontes 368G Extra Black" />
                 <button className="icon-circle bike-palette-fab" onClick={() => navigate('/themes')} aria-label="เปลี่ยนธีม">
                   {Ico.palette}
                 </button>
@@ -674,6 +682,9 @@ export default function App() {
                 <button className="btn btn-orange btn-block" onClick={() => navigate('/install')}>
                   {Ico.upload} ไปหน้าติดตั้งธีม &amp; อัปโหลดลงรถ
                 </button>
+                <a className="btn btn-navy btn-block" href={IPA_RELEASES_URL} target="_blank" rel="noreferrer">
+                  {Ico.upload} ดาวน์โหลดแอป iOS (.ipa)
+                </a>
               </div>
             </section>
           </div>
@@ -1142,7 +1153,7 @@ export default function App() {
           <div className="account-grid">
             <section className="card">
               <div className="profile-brand">
-                <img src="/logo.png" alt="Initial Zontes SMART" />
+                <img src={`${ASSET_BASE}logo.png`} alt="Initial Zontes SMART" />
                 <h2 style={{ margin: '0 0 4px' }}>Initial Zontes SMART</h2>
                 <p className="hint" style={{ margin: 0 }}>Zontes 368G · TFT 1280×720 · Rust WebAssembly</p>
               </div>

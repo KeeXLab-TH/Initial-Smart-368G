@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 const BIKE_OR_MOCK = process.env.VITE_BIKE_URL || 'http://127.0.0.1:8080';
 
 export default defineConfig({
+  base: './',
   plugins: [react()],
   server: {
     port: 5173,
