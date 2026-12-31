@@ -395,10 +395,18 @@ export default function CompileWorkbench({ onNotify }) {
                   </div>
                 </li>
                 <li>
-                  (เสริม) เปิดส่งสถานะ IP / Wi-Fi / MAC / ความเร็วกลับหน้าเว็บทุก 60 วิ:
+                  (เสริม) ตั้งส่งสถานะ IP / Wi-Fi / MAC / ความเร็วอัตโนมัติตอนเปิดเครื่อง (ไม่ต้องเปิด Terminal ค้าง):
                   <div className="cmd-copy-row">
-                    <code>git clone https://github.com/KeeXLab-TH/Initial-Zontes-SMART.git ~/izs &amp;&amp; cd ~/izs &amp;&amp; gh auth login &amp;&amp; node scripts/mac_heartbeat.js --loop</code>
-                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('git clone https://github.com/KeeXLab-TH/Initial-Zontes-SMART.git ~/izs && cd ~/izs && gh auth login && node scripts/mac_heartbeat.js --loop'); onNotify?.('คัดลอกขั้นที่ 7 แล้ว'); }}>คัดลอก</button>
+                    <code>cd ~/izs &amp;&amp; git pull &amp;&amp; gh auth login</code>
+                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('git clone https://github.com/KeeXLab-TH/Initial-Zontes-SMART.git ~/izs 2>/dev/null || true; cd ~/izs && git pull && brew install gh 2>/dev/null || true; gh auth login'); onNotify?.('คัดลอกคำสั่งเตรียม gh แล้ว'); }}>คัดลอก</button>
+                  </div>
+                  <div className="cmd-copy-row">
+                    <code>ติดตั้ง LaunchAgent (รันเบื้องหลังทุก 60 วิ)</code>
+                    <button type="button" className="btn-copy-xs" onClick={() => {
+                      const cmd = `cat > ~/Library/LaunchAgents/com.izs.heartbeat.plist <<EOF\n<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n  <key>Label</key><string>com.izs.heartbeat</string>\n  <key>ProgramArguments</key>\n  <array>\n    <string>/opt/homebrew/opt/node@22/bin/node</string>\n    <string>$HOME/izs/scripts/mac_heartbeat.js</string>\n  </array>\n  <key>EnvironmentVariables</key>\n  <dict><key>PATH</key><string>/opt/homebrew/bin:/opt/homebrew/opt/node@22/bin:/usr/bin:/bin</string></dict>\n  <key>StartInterval</key><integer>60</integer>\n  <key>RunAtLoad</key><true/>\n</dict></plist>\nEOF\nlaunchctl unload ~/Library/LaunchAgents/com.izs.heartbeat.plist 2>/dev/null || true\nlaunchctl load ~/Library/LaunchAgents/com.izs.heartbeat.plist`;
+                      navigator.clipboard.writeText(cmd);
+                      onNotify?.('คัดลอกคำสั่ง LaunchAgent แล้ว');
+                    }}>คัดลอก</button>
                   </div>
                 </li>
               </ol>
