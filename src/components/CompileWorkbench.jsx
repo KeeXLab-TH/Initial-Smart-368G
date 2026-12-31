@@ -43,6 +43,9 @@ export default function CompileWorkbench({ onNotify }) {
   const [ghToken, setGhToken] = useState(() => {
     try { return localStorage.getItem(GH_TOKEN_KEY) || ''; } catch { return ''; }
   });
+  const [tokenSaved, setTokenSaved] = useState(() => {
+    try { return Boolean(localStorage.getItem(GH_TOKEN_KEY)); } catch { return false; }
+  });
   const [showToken, setShowToken] = useState(false);
   const [version, setVersion] = useState('v1.4.1');
   const [notes, setNotes] = useState('บิลด์จาก MacBook Air M1');
@@ -66,7 +69,33 @@ export default function CompileWorkbench({ onNotify }) {
 
   function saveGhToken(v) {
     setGhToken(v);
-    try { localStorage.setItem(GH_TOKEN_KEY, v); } catch {}
+    setTokenSaved(false);
+    try {
+      if (v.trim()) localStorage.setItem(GH_TOKEN_KEY, v.trim());
+      else localStorage.removeItem(GH_TOKEN_KEY);
+    } catch {}
+  }
+
+  function handleSaveTokenClick() {
+    const clean = ghToken.trim();
+    if (!clean) {
+      onNotify?.('กรุณาวาง GitHub Token ก่อนกดบันทึก', 'warn');
+      return;
+    }
+    try { localStorage.setItem(GH_TOKEN_KEY, clean); } catch {}
+    setGhToken(clean);
+    setTokenSaved(true);
+    onNotify?.('บันทึก GitHub Token ไว้ในเครื่องนี้แล้ว');
+    loadActions(false);
+    loadRunners();
+  }
+
+  function handleClearToken() {
+    try { localStorage.removeItem(GH_TOKEN_KEY); } catch {}
+    setGhToken('');
+    setTokenSaved(false);
+    setRunners([]);
+    onNotify?.('ลบ GitHub Token ออกจากเครื่องนี้แล้ว');
   }
 
   function ghHeaders() {
@@ -297,14 +326,21 @@ export default function CompileWorkbench({ onNotify }) {
                 <p>เก็บเฉพาะในเครื่องนี้เท่านั้น · ใช้สั่งบิลด์ &amp; เช็กสถานะ MacBook</p>
               </div>
             </div>
-            <div className="installer-ip-row">
+            <div className="installer-ip-row" style={{ flexWrap: 'wrap' }}>
               <input
                 type={showToken ? 'text' : 'password'}
                 value={ghToken}
                 onChange={(e) => saveGhToken(e.target.value)}
                 placeholder="ghp_xxxxxxxxxxxxxxxxxxxx (สิทธิ์ repo + workflow)"
+                style={{ minWidth: 200 }}
               />
+              <button className="btn btn-blue" onClick={handleSaveTokenClick}>
+                {tokenSaved ? '✓ บันทึกแล้ว' : 'บันทึก Token'}
+              </button>
               <button className="btn" onClick={() => setShowToken((v) => !v)}>{showToken ? 'ซ่อน' : 'แสดง'}</button>
+              {ghToken && (
+                <button className="btn" onClick={handleClearToken}>ล้าง</button>
+              )}
               <a
                 className="btn"
                 href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=Initial-Zontes-SMART-Compile"
