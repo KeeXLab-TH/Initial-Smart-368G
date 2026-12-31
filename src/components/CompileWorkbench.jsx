@@ -293,11 +293,37 @@ export default function CompileWorkbench({ onNotify }) {
             </div>
             <div className="log-box hub-log">{dispatchLog}</div>
             <div className="mac-mini-guide">
-              <b>MacBook Air M1 ต้องทำอะไร (ครั้งเดียวจบ):</b>
+              <b>MacBook Air M1 ต้องทำอะไร (ก๊อปวางทีละขั้น · ทำครั้งเดียวจบ):</b>
               <ol>
-                <li>ลงเครื่องมือ: <code>brew install node@20 cocoapods</code> + Rust + <code>wasm-pack</code></li>
+                <li>
+                  ลง Node 20 &amp; CocoaPods:
+                  <div className="cmd-copy-row">
+                    <code>brew install node@20 cocoapods</code>
+                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('brew install node@20 cocoapods'); onNotify?.('คัดลอกขั้นที่ 1 แล้ว'); }}>คัดลอก</button>
+                  </div>
+                </li>
+                <li>
+                  เพิ่ม Node 20 เข้า PATH:
+                  <div className="cmd-copy-row">
+                    <code>echo &apos;export PATH=&quot;/opt/homebrew/opt/node@20/bin:$PATH&quot;&apos; &gt;&gt; ~/.zshrc &amp;&amp; source ~/.zshrc</code>
+                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('echo \'export PATH="/opt/homebrew/opt/node@20/bin:$PATH"\' >> ~/.zshrc && source ~/.zshrc'); onNotify?.('คัดลอกขั้นที่ 2 แล้ว'); }}>คัดลอก</button>
+                  </div>
+                </li>
+                <li>
+                  ลง Rust &amp; wasm-pack:
+                  <div className="cmd-copy-row">
+                    <code>curl --proto &apos;=https&apos; --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y &amp;&amp; source &quot;$HOME/.cargo/env&quot; &amp;&amp; rustup target add wasm32-unknown-unknown &amp;&amp; cargo install wasm-pack</code>
+                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('curl --proto \'=https\' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && source "$HOME/.cargo/env" && rustup target add wasm32-unknown-unknown && cargo install wasm-pack'); onNotify?.('คัดลอกขั้นที่ 3 แล้ว'); }}>คัดลอก</button>
+                  </div>
+                </li>
                 <li>กดลิงก์ <b>เอา Token ผูก MacBook ↗</b> เลือก <code>macOS</code> / <code>ARM64</code> แล้วรันคำสั่งใน Terminal</li>
-                <li>เปิดรันพื้นหลังถาวร: <code>./svc.sh install && ./svc.sh start</code></li>
+                <li>
+                  เปิดรันพื้นหลังถาวร:
+                  <div className="cmd-copy-row">
+                    <code>cd ~/actions-runner &amp;&amp; ./svc.sh install &amp;&amp; ./svc.sh start</code>
+                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('cd ~/actions-runner && ./svc.sh install && ./svc.sh start'); onNotify?.('คัดลอกขั้นที่ 5 แล้ว'); }}>คัดลอก</button>
+                  </div>
+                </li>
               </ol>
             </div>
           </div>
