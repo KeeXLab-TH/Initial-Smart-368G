@@ -9,10 +9,13 @@
  * - No third-party telemetry (statsUrl is disabled in capacitor.config.json).
  */
 
+export const OTA_RELEASE_API_URL =
+  'https://api.github.com/repos/KeeXLab-TH/Initial-Zontes-SMART/releases/tags/ota-latest';
+
 export const OTA_MANIFEST_URL =
   'https://github.com/KeeXLab-TH/Initial-Zontes-SMART/releases/download/ota-latest/ota-manifest.json';
 
-export const APP_BUILTIN_VERSION = '1.4.0';
+export const APP_BUILTIN_VERSION = '1.4.4';
 
 function isNative() {
   return typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
@@ -48,6 +51,39 @@ export async function notifyOtaAppReady() {
 }
 
 export async function fetchOtaManifest(signal) {
+  // Primary: CORS-free GitHub Releases API (never blocked by iOS WKWebView 302 CORS redirect)
+  try {
+    const apiRes = await fetch(`${OTA_RELEASE_API_URL}?t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: { Accept: 'application/vnd.github+json' },
+      signal,
+    });
+    if (apiRes.ok) {
+      const rel = await apiRes.json();
+      if (rel && rel.body) {
+        try {
+          const parsed = JSON.parse(rel.body.trim());
+          if (parsed && parsed.version && parsed.url) return parsed;
+        } catch {}
+      }
+      const zipAsset = Array.isArray(rel?.assets)
+        ? rel.assets.find((a) => a.name === 'bundle.zip')
+        : null;
+      if (zipAsset?.browser_download_url) {
+        const ts = rel.published_at || zipAsset.updated_at || '';
+        const runVer = ts ? `1.4.${Math.floor(new Date(ts).getTime() / 1000)}` : '1.4.999';
+        return {
+          version: runVer,
+          url: zipAsset.browser_download_url,
+          checksum: zipAsset.digest ? String(zipAsset.digest).replace(/^sha256:/, '') : undefined,
+          notes: `Hot Update (${ts})`,
+          updatedAt: ts,
+        };
+      }
+    }
+  } catch {}
+
+  // Fallback: direct manifest URL
   const res = await fetch(`${OTA_MANIFEST_URL}?t=${Date.now()}`, {
     cache: 'no-store',
     signal,

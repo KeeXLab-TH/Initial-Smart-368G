@@ -72,5 +72,5 @@ jobs:
           git push -f origin ota-latest
           gh release create ota-latest bundle.zip ota-manifest.json \
             --title "OTA Latest Bundle" \
-            --notes "Rolling In-App Hot Update bundle for Initial Zontes SMART (Capacitor iOS)." \
+            --notes-file ota-manifest.json \
             --prerelease

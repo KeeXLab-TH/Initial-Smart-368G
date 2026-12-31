@@ -117,6 +117,7 @@ jobs:
 
           # Adopt UIScene lifecycle (required by iOS 27.3 / Xcode 27.3 to avoid SIGTRAP crash on launch)
           /usr/libexec/PlistBuddy -c "Delete :UIApplicationSceneManifest" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UIUserInterfaceStyle string Light" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :UIUserInterfaceStyle Light" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest dict" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UIApplicationSupportsMultipleScenes bool false" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UISceneConfigurations dict" "$PLIST"
@@ -135,6 +136,8 @@ jobs:
               func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
                   guard let windowScene = scene as? UIWindowScene else { return }
                   let win = UIWindow(windowScene: windowScene)
+                  win.overrideUserInterfaceStyle = .light
+                  win.backgroundColor = .white
                   let storyboard = UIStoryboard(name: "Main", bundle: nil)
                   win.rootViewController = storyboard.instantiateInitialViewController()
                   self.window = win
