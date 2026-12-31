@@ -640,7 +640,12 @@ ${bind19216831 && adminNow ? `
 $saPath = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters'
 Set-ItemProperty -Path $saPath -Name 'ScopeAddress' -Value '192.168.3.1'
 Set-ItemProperty -Path $saPath -Name 'ScopeAddressBackup' -Value '192.168.3.1'
-try { Restart-Service -Name 'icssvc' -Force -ErrorAction SilentlyContinue } catch {}
+Set-ItemProperty -Path $saPath -Name 'StandaloneDhcpAddress' -Value '192.168.3.1'
+try { Stop-Service -Name 'icssvc' -Force -ErrorAction SilentlyContinue } catch {}
+try { Stop-Service -Name 'SharedAccess' -Force -ErrorAction SilentlyContinue } catch {}
+Start-Sleep -Milliseconds 500
+try { Start-Service -Name 'SharedAccess' -ErrorAction SilentlyContinue } catch {}
+try { Start-Service -Name 'icssvc' -ErrorAction SilentlyContinue } catch {}
 Start-Sleep -Milliseconds 700
 $mgr = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager]::CreateFromConnectionProfile($profile)
 netsh advfirewall firewall delete rule name="ZontesFakeBike8080" 2>$null | Out-Null
@@ -719,6 +724,7 @@ ${adminNow ? `
 $saPath = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters'
 Set-ItemProperty -Path $saPath -Name 'ScopeAddress' -Value '192.168.137.1'
 Set-ItemProperty -Path $saPath -Name 'ScopeAddressBackup' -Value '192.168.137.1'
+Set-ItemProperty -Path $saPath -Name 'StandaloneDhcpAddress' -Value '192.168.137.1'
 ` : ''}
 Write-Output 'STOPPED'
 `;
