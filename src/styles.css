@@ -1,12 +1,4 @@
-/* Real TFT fonts for canvas rendering (served from /fonts/) */
-@font-face { font-family: "BarlowCondensed"; src: url("/fonts/BarlowCondensed-700.ttf") format("truetype"); font-weight: 700; }
-@font-face { font-family: "ChakraPetch"; src: url("/fonts/ChakraPetch-700.ttf") format("truetype"); font-weight: 700; }
-@font-face { font-family: "Rajdhani"; src: url("/fonts/Rajdhani-700.ttf") format("truetype"); font-weight: 700; }
-@font-face { font-family: "Barlow"; src: url("/fonts/Barlow-700.ttf") format("truetype"); font-weight: 700; }
-@font-face { font-family: "Exo2"; src: url("/fonts/Exo2-700.ttf") format("truetype"); font-weight: 700; }
-@font-face { font-family: "BebasNeue"; src: url("/fonts/BebasNeue-700.ttf") format("truetype"); font-weight: 700; }
-@font-face { font-family: "Kanit"; src: url("/fonts/Kanit-600.ttf") format("truetype"); font-weight: 600; }
-@font-face { font-family: "IBMPlexSansThai"; src: url("/fonts/IBMPlexSansThai-600.ttf") format("truetype"); font-weight: 600; }
+/* TFT fonts are loaded from Google Fonts in index.html to avoid 404 storms on GitHub Pages */
 
 /* Strict Logo.png Palette ONLY:
  *   White  : #FFFFFF

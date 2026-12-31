@@ -193,7 +193,13 @@ export default function App() {
     setTimeout(() => setToast((cur) => (cur && cur.msg === msg ? null : cur)), 3000);
   }
 
-  async function refreshState() {
+  async function refreshState(force = false) {
+    // Skip relative /state fetch on GitHub Pages (no bike server there; avoids wasted 404s / rate limits)
+    if (!force && typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
+      setConnOk(false);
+      setZtWifi({ checked: true, ok: false, label: 'โหมดเว็บ GitHub (ต่อ Wi-Fi ZT ที่หน้าติดตั้ง)' });
+      return;
+    }
     try {
       const st = await (await fetch('/state', { cache: 'no-store' })).text();
       setConnOk(true);
@@ -906,7 +912,7 @@ export default function App() {
                     <span>{connOk ? 'Wi-Fi เชื่อมต่อรถแล้ว (192.168.3.1)' : 'พร้อมเชื่อมต่อ / โหมดจำลอง'}</span>
                   </div>
                 </div>
-                <button className="icon-circle" onClick={refreshState} aria-label="รีเฟรช">{Ico.refresh}</button>
+                <button className="icon-circle" onClick={() => refreshState(true)} aria-label="รีเฟรช">{Ico.refresh}</button>
               </div>
 
               <div className="bike-showcase">
