@@ -66,7 +66,7 @@ const bikeState = {
   rc: '1',
   camview: 'frame',
   wvideo: '0',
-  ver: '78',
+  ver: 'full',
 };
 
 const MAX_LOGS = 250;
@@ -265,9 +265,9 @@ function sendHttp(res, code, data, ctype = 'text/plain; charset=utf-8', extraHea
 }
 
 // =========================================================
-// 1. FAKE ZONTES 368G BIKE HTTP SERVER (Port 8080 + Port 80 mirror)
+// 1. FAKE ZONTES 368G BIKE HTTP SERVER (Port 8080)
 // =========================================================
-function handleBikeHttp(req, res) {
+const bikeServer = http.createServer((req, res) => {
   const host = req.headers.host || `127.0.0.1:${HTTP_PORT}`;
   const url = new URL(req.url || '/', `http://${host}`);
   const p = decodeURIComponent(url.pathname);
@@ -406,127 +406,7 @@ function handleBikeHttp(req, res) {
     // Default: accept everything with 200 OK so unknown installer endpoints keep uploading!
     return sendHttp(res, 200, 'OK\n');
   });
-}
-
-const bikeServer = http.createServer(handleBikeHttp);
-const bikeServer80 = http.createServer(handleBikeHttp);
-
-// Minimal FTP Capture Server (Port 21) in case the installer uploads /tmp/zt*.tar via FTP
-function startFtpServer() {
-  let pasvPort = 50000;
-  const ftpSrv = net.createServer((sock) => {
-    const clientIp = String(sock.remoteAddress || '').replace(/^::ffff:/, '');
-    let buf = '';
-    let dataServer = null;
-    let pasvSocket = null;
-    let pendingUpload = null;
-    let cwd = '/tmp';
-
-    const writeFtp = (line) => sock.write(`${line}\r\n`);
-    writeFtp('220 ZT-368G FTP Server Ready');
-    pushLog({
-      source: 'ftp',
-      method: 'FTP',
-      clientIp,
-      url: 'ftp://:21 (connected)',
-      path: '/ftp',
-      query: {},
-      headers: {},
-      bodyLen: 0,
-      bodyPreview: 'Client connected to fake FTP port 21',
-      savedFiles: [],
-    });
-
-    sock.on('data', (chunk) => {
-      buf += chunk.toString('utf8');
-      const lines = buf.split(/\r\n|\n|\r/);
-      buf = lines.pop() || '';
-      for (const raw of lines) {
-        const line = raw.trim();
-        if (!line) continue;
-        const sp = line.indexOf(' ');
-        const cmd = (sp === -1 ? line : line.slice(0, sp)).toUpperCase();
-        const arg = sp === -1 ? '' : line.slice(sp + 1).trim();
-        pushLog({
-          source: 'ftp',
-          method: 'FTP',
-          clientIp,
-          url: `${cmd} ${arg}`.trim(),
-          path: '/ftp/cmd',
-          query: {},
-          headers: {},
-          bodyLen: line.length,
-          bodyPreview: line,
-          savedFiles: [],
-        });
-
-        if (cmd === 'USER') writeFtp('331 Password required');
-        else if (cmd === 'PASS') writeFtp('230 Logged in');
-        else if (cmd === 'SYST') writeFtp('215 UNIX Type: L8');
-        else if (cmd === 'TYPE') writeFtp(`200 Type set to ${arg || 'I'}`);
-        else if (cmd === 'PWD') writeFtp(`257 "${cwd}" is current directory`);
-        else if (cmd === 'CWD') { cwd = arg || cwd; writeFtp(`250 Directory changed to ${cwd}`); }
-        else if (cmd === 'SIZE') writeFtp('550 File not found');
-        else if (cmd === 'PASV') {
-          if (dataServer) { try { dataServer.close(); } catch {} }
-          const port = pasvPort++;
-          if (pasvPort > 50020) pasvPort = 50000;
-          dataServer = net.createServer((ds) => {
-            pasvSocket = ds;
-            const chunks = [];
-            ds.on('data', (d) => chunks.push(d));
-            ds.on('end', () => {
-              const data = Buffer.concat(chunks);
-              if (pendingUpload && data.length > 0) {
-                const info = saveCapturedPayload(data, {
-                  clientIp,
-                  method: 'FTP',
-                  url: `ftp://${clientIp}/${pendingUpload}`,
-                  path: pendingUpload,
-                  query: {},
-                  contentType: 'application/octet-stream',
-                  headers: {},
-                }, path.basename(pendingUpload));
-                pushLog({
-                  source: 'ftp',
-                  method: 'FTP',
-                  clientIp,
-                  url: `STOR ${pendingUpload}`,
-                  path: '/ftp/stor',
-                  query: {},
-                  headers: {},
-                  bodyLen: data.length,
-                  bodyPreview: `[FTP UPLOAD] ${data.length.toLocaleString()} bytes`,
-                  savedFiles: [info.fileName],
-                });
-              }
-              pendingUpload = null;
-              writeFtp('226 Transfer complete');
-            });
-          });
-          dataServer.listen(port, '0.0.0.0', () => {
-            const p1 = Math.floor(port / 256);
-            const p2 = port % 256;
-            writeFtp(`227 Entering Passive Mode (192,168,3,1,${p1},${p2})`);
-          });
-        } else if (cmd === 'STOR') {
-          pendingUpload = arg || 'upload.bin';
-          writeFtp('150 Opening data connection');
-        } else if (cmd === 'QUIT') {
-          writeFtp('221 Goodbye');
-          sock.end();
-        } else {
-          writeFtp('200 OK');
-        }
-      }
-    });
-    sock.on('error', () => {});
-  });
-  ftpSrv.on('error', () => {});
-  ftpSrv.listen(21, '0.0.0.0', () => {
-    console.log('  FTP Capture    : 0.0.0.0:21');
-  });
-}
+});
 
 // =========================================================
 // 2. OPTIONAL FAKE TELNET CAPTURE SERVER (Port 23)
@@ -661,6 +541,7 @@ function startTelnetServer() {
           else if (/ls\b.*\/etc\/zt/i.test(mainCmd)) out = 'fonts  th  www  theme  zt_start.sh  zt_theme.so  zt_ver.txt\r\n';
 
           if (echoMarker) out += `${echoMarker}\r\n`;
+          console.log(`[TELNET OUT] ${clientIp} -> ${JSON.stringify(out)}`);
           sock.write(`${out}# `);
         }
       });
@@ -1077,11 +958,6 @@ async function main() {
   });
 
   controlServer.listen(CONTROL_PORT, '127.0.0.1');
-  bikeServer80.on('error', () => {});
-  bikeServer80.listen(80, '0.0.0.0', () => {
-    console.log('  HTTP Mirror 80 : http://0.0.0.0:80/');
-  });
-  startFtpServer();
 
   if (hasFlag('--telnet')) {
     await startTelnetServer();
