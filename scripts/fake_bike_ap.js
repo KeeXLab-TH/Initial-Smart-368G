@@ -822,15 +822,16 @@ function startTelnetServer() {
           else if (/cat\s+\/etc\/zt\/bootfail/i.test(mainCmd)) out = '0\r\n';
           else if (/ls\b.*\/etc\/zt/i.test(mainCmd)) out = 'fonts  th  www  theme  zt_start.sh  zt_theme.so  zt_ver.txt\r\n';
           else {
-            // Generic `... && echo <TOKEN>` anywhere in mainCmd (e.g. `mv ... && echo MV_OK` or `tar xf ... && echo ZT_PU_$((1+1)); rm -f ...`)
-            const trailingEcho = /&&\s*echo\s+([^\s;|]+)/i.exec(mainCmd);
-            if (trailingEcho) {
-              const tok = trailingEcho[1]
+            // Match ALL `... && echo <TOKEN>` occurrences in mainCmd (e.g. `ZT_SYN_$((1+1))` AND `ZT_CP_$((1+1))`)
+            const tokens = [];
+            for (const m of mainCmd.matchAll(/&&\s*echo\s+([^\s;|]+)/gi)) {
+              const tok = m[1]
                 .replace(/\$\(\((\d+)\+(\d+)\)\)/g, (_, a, b) => String(Number(a) + Number(b)))
                 .replace(/""|''/g, '')
                 .replace(/^["']|["']$/g, '');
-              out = `${tok}\r\n`;
+              if (tok) tokens.push(tok);
             }
+            if (tokens.length) out = tokens.join('\r\n') + '\r\n';
           }
 
           if (echoMarker) out += `${echoMarker}\r\n`;
