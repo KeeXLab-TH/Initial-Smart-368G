@@ -115,6 +115,43 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :NSBluetoothAlwaysUsageDescription string 'Connect to Zontes 368G Bluetooth.'" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :NSBluetoothPeripheralUsageDescription string 'Connect to Zontes 368G Bluetooth.'" "$PLIST" || true
 
+          # Adopt UIScene lifecycle (required by iOS 27.3 / Xcode 27.3 to avoid SIGTRAP crash on launch)
+          /usr/libexec/PlistBuddy -c "Delete :UIApplicationSceneManifest" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UIApplicationSupportsMultipleScenes bool false" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UISceneConfigurations dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0 dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneConfigurationName string 'Default Configuration'" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName string 'SceneDelegate'" "$PLIST"
+
+          cat >> ios/App/App/AppDelegate.swift <<'EOF'
+
+          // Adopted UIScene lifecycle for iOS 27+ (fixes ___UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption)
+          @objc(SceneDelegate)
+          class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+              var window: UIWindow?
+
+              func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+                  guard let windowScene = scene as? UIWindowScene else { return }
+                  let win = UIWindow(windowScene: windowScene)
+                  let storyboard = UIStoryboard(name: "Main", bundle: nil)
+                  win.rootViewController = storyboard.instantiateInitialViewController()
+                  self.window = win
+                  win.makeKeyAndVisible()
+              }
+
+              func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+                  guard let url = URLContexts.first?.url else { return }
+                  _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, open: url, options: [:])
+              }
+
+              func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+                  _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, continue: userActivity) { _ in }
+              }
+          }
+          EOF
+
       - name: Build unsigned iOS app
         run: |
           xcodebuild -workspace ios/App/App.xcworkspace \
