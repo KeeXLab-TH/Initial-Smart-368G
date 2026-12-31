@@ -443,19 +443,20 @@ function startTelnetServer() {
         savedFile = info.fileName;
       };
 
-      // Real Zontes 368G BusyBox telnetd drops straight to root shell (# ) with NO login/password!
-      stage = 'shell';
-      sock.write('\r\nBusyBox v1.31.1 () built-in shell (ash)\r\n# ');
+      sock.setNoDelay(true);
+      // Real Zontes 368G BusyBox telnetd: sends "login: ", accepts "root" with empty password, drops straight to "# " (NO Password: prompt!)
+      stage = 'login';
+      sock.write('\r\nZT-368G login: ');
       pushLog({
         source: 'telnet',
         method: 'TELNET',
         clientIp,
-        url: `tcp://:${TELNET_PORT} (connected - no password)`,
+        url: `tcp://:${TELNET_PORT} (connected - waiting login, no password)`,
         path: '/telnet',
         query: {},
         headers: {},
         bodyLen: 0,
-        bodyPreview: 'Client connected to passwordless fake Telnet port 23 (# )',
+        bodyPreview: 'Client connected to fake Telnet port 23 (login -> # no password)',
         savedFiles: [],
       });
 
@@ -472,6 +473,24 @@ function startTelnetServer() {
         lineBuf = parts.pop() || '';
         for (const rawLine of parts) {
           const line = rawLine.trim();
+          if (stage === 'login') {
+            lines.push(`[LOGIN] ${line || 'root'}`);
+            pushLog({
+              source: 'telnet',
+              method: 'TELNET',
+              clientIp,
+              url: `LOGIN (${line || 'root'})`,
+              path: '/telnet/login',
+              query: {},
+              headers: {},
+              bodyLen: line.length,
+              bodyPreview: `auto-login user: ${line || 'root'} -> # (no password)`,
+              savedFiles: [],
+            });
+            stage = 'shell';
+            sock.write('\r\nBusyBox v1.31.1 () built-in shell (ash)\r\n# ');
+            continue;
+          }
           lines.push(`# ${rawLine}`);
           pushLog({
             source: 'telnet',
