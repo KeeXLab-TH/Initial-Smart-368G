@@ -347,7 +347,7 @@ export default function CompileWorkbench({ onNotify }) {
             </div>
             <div className="log-box hub-log">{dispatchLog}</div>
             <div className="mac-mini-guide">
-              <b>MacBook Air M1 ต้องทำอะไร (ก๊อปวางทีละขั้น · ทำครั้งเดียวจบ):</b>
+              <b>ขั้นตอนตั้งค่า MacBook Air M1 แบบละเอียด (ทำครั้งเดียวจบ):</b>
               <ol>
                 <li>
                   ลง Node 22 &amp; CocoaPods:
@@ -370,12 +370,28 @@ export default function CompileWorkbench({ onNotify }) {
                     <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('curl --proto \'=https\' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && source "$HOME/.cargo/env" && rustup target add wasm32-unknown-unknown && cargo install wasm-pack'); onNotify?.('คัดลอกขั้นที่ 3 แล้ว'); }}>คัดลอก</button>
                   </div>
                 </li>
-                <li>กดลิงก์ <b>เอา Token ผูก MacBook ↗</b> เลือก <code>macOS</code> / <code>ARM64</code> แล้วรันคำสั่งใน Terminal</li>
                 <li>
-                  เปิดรันพื้นหลังถาวร:
+                  ดาวน์โหลด &amp; แตกไฟล์ Runner (ARM64):
+                  <div className="cmd-copy-row">
+                    <code>mkdir -p ~/actions-runner &amp;&amp; cd ~/actions-runner &amp;&amp; curl -o runner.tar.gz -L https://github.com/actions/runner/releases/download/v2.338.2/actions-runner-osx-arm64-2.338.2.tar.gz &amp;&amp; tar xzf ./runner.tar.gz</code>
+                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('mkdir -p ~/actions-runner && cd ~/actions-runner && curl -o runner.tar.gz -L https://github.com/actions/runner/releases/download/v2.338.2/actions-runner-osx-arm64-2.338.2.tar.gz && tar xzf ./runner.tar.gz'); onNotify?.('คัดลอกขั้นที่ 4 แล้ว'); }}>คัดลอก</button>
+                  </div>
+                </li>
+                <li>
+                  กดลิงก์ <b>เอา Token ผูก MacBook ↗</b> เลือก <code>macOS</code> / <code>ARM64</code> แล้วคัดลอกเฉพาะบรรทัด <code>./config.sh --url ... --token ...</code> มารันใน Terminal (กด Enter ผ่านทุกคำถามจนขึ้น <b>Runner successfully added</b>)
+                </li>
+                <li>
+                  เปิดรันพื้นหลังถาวร (ปิด Terminal ได้เลย · แทน <code>./run.sh</code>):
                   <div className="cmd-copy-row">
                     <code>cd ~/actions-runner &amp;&amp; ./svc.sh install &amp;&amp; ./svc.sh start</code>
-                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('cd ~/actions-runner && ./svc.sh install && ./svc.sh start'); onNotify?.('คัดลอกขั้นที่ 5 แล้ว'); }}>คัดลอก</button>
+                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('cd ~/actions-runner && ./svc.sh install && ./svc.sh start'); onNotify?.('คัดลอกขั้นที่ 6 แล้ว'); }}>คัดลอก</button>
+                  </div>
+                </li>
+                <li>
+                  (เสริม) เปิดส่งสถานะ IP / Wi-Fi / MAC / ความเร็วกลับหน้าเว็บทุก 60 วิ:
+                  <div className="cmd-copy-row">
+                    <code>git clone https://github.com/KeeXLab-TH/Initial-Zontes-SMART.git ~/izs &amp;&amp; cd ~/izs &amp;&amp; gh auth login &amp;&amp; node scripts/mac_heartbeat.js --loop</code>
+                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('git clone https://github.com/KeeXLab-TH/Initial-Zontes-SMART.git ~/izs && cd ~/izs && gh auth login && node scripts/mac_heartbeat.js --loop'); onNotify?.('คัดลอกขั้นที่ 7 แล้ว'); }}>คัดลอก</button>
                   </div>
                 </li>
               </ol>
