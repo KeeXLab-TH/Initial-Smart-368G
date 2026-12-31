@@ -81,6 +81,22 @@ export default function CompileWorkbench({ onNotify }) {
   }
 
   async function loadRunners() {
+    // Always pull latest MacBook telemetry via public GitHub REST API (CORS-free, works even without PAT!)
+    try {
+      const tr = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/runner-status`, {
+        headers: ghHeaders(),
+        cache: 'no-store',
+      });
+      if (tr.ok) {
+        const rel = await tr.json();
+        const bodyText = (rel.body || '').trim();
+        if (bodyText.startsWith('{')) {
+          setMacTele(JSON.parse(bodyText));
+        }
+      }
+    } catch {}
+
+    // Runner busy/idle API requires PAT
     if (!ghToken.trim()) {
       setRunners([]);
       setRunnerErr('');
@@ -101,21 +117,6 @@ export default function CompileWorkbench({ onNotify }) {
     } catch (e) {
       setRunnerErr(e.message);
     }
-
-    // Pull latest MacBook telemetry via GitHub REST API (CORS-free!)
-    try {
-      const tr = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/runner-status`, {
-        headers: ghHeaders(),
-        cache: 'no-store',
-      });
-      if (tr.ok) {
-        const rel = await tr.json();
-        const bodyText = (rel.body || '').trim();
-        if (bodyText.startsWith('{')) {
-          setMacTele(JSON.parse(bodyText));
-        }
-      }
-    } catch {}
   }
 
   async function loadActions(quiet = false) {
@@ -209,6 +210,8 @@ export default function CompileWorkbench({ onNotify }) {
   }, [autoRefresh, ghToken]);
 
   const onlineMac = runners.find((r) => r.status === 'online');
+  const teleFresh = Boolean(macTele?.updatedAt && (Date.now() - new Date(macTele.updatedAt).getTime()) < 180000);
+  const macOnline = Boolean(onlineMac) || teleFresh;
 
   return (
     <main className="page">
@@ -219,9 +222,13 @@ export default function CompileWorkbench({ onNotify }) {
           <p>สั่งบิลด์ผ่าน GitHub → ส่งตรงเข้า <b>MacBook Air M1</b> ได้จากทุกที่ทั่วโลก (ไม่ต้องอยู่วง LAN) และอัปเข้า Release อัตโนมัติ</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className={`pill ${onlineMac ? 'ok' : ''}`}>
+          <span className={`pill ${macOnline ? 'ok' : ''}`}>
             <i className="dot" />
-            {onlineMac ? `MacBook พร้อม (${onlineMac.name})` : ghToken ? 'MacBook ออฟไลน์' : 'ยังไม่ได้ใส่ Token'}
+            {onlineMac
+              ? `MacBook พร้อม (${onlineMac.name})`
+              : teleFresh
+                ? `MacBook ออนไลน์ (${macTele.host.replace(/\.local$/i, '')})`
+                : ghToken ? 'MacBook ออฟไลน์' : 'ยังไม่ได้ใส่ Token'}
           </span>
           <button className="btn" onClick={() => { loadActions(false); loadRunners(); }} disabled={runsLoading}>
             {runsLoading ? 'กำลังโหลด…' : 'รีเฟรช'}
@@ -236,13 +243,15 @@ export default function CompileWorkbench({ onNotify }) {
       <section className="card mac-status-card">
         <div className="mac-status-head">
           <div className="hub-sec-title">
-            <span className={`step-num ${onlineMac ? '' : 'orange'}`}>M1</span>
+            <span className={`step-num ${macOnline ? '' : 'orange'}`}>M1</span>
             <div>
               <h3>สถานะเครื่อง MacBook Air M1</h3>
               <p>
                 {onlineMac
                   ? `ออนไลน์ · ${onlineMac.name} (${onlineMac.busy ? 'กำลังบิลด์อยู่' : 'ว่างพร้อมรับงาน'})`
-                  : ghToken ? 'ยังออฟไลน์ หรือยังไม่ได้เริ่ม ./svc.sh start' : 'ใส่ GitHub Token ด้านล่างเพื่อดูสถานะสด'}
+                  : teleFresh
+                    ? `ออนไลน์ · ${macTele.host} (ส่งสถานะล่าสุด ${timeAgo(macTele.updatedAt)})`
+                    : ghToken ? 'ยังออฟไลน์ หรือยังไม่ได้เริ่ม ./svc.sh start' : 'ยังไม่พบข้อมูลล่าสุด (เปิด LaunchAgent บน MacBook)'}
               </p>
             </div>
           </div>
@@ -252,7 +261,7 @@ export default function CompileWorkbench({ onNotify }) {
         </div>
 
         <div className="mac-tele-grid">
-          <div className="mac-tele-item"><span>สถานะ Runner</span><b>{onlineMac ? (onlineMac.busy ? 'กำลังทำงาน (Busy)' : 'ออนไลน์ (Idle)') : 'ออฟไลน์'}</b></div>
+          <div className="mac-tele-item"><span>สถานะ Runner</span><b>{onlineMac ? (onlineMac.busy ? 'กำลังทำงาน (Busy)' : 'ออนไลน์ (Idle)') : teleFresh ? 'ออนไลน์ (Heartbeat)' : 'ออฟไลน์'}</b></div>
           <div className="mac-tele-item"><span>ชื่อเครื่อง / ชิป</span><b>{macTele ? `${macTele.host} · ${macTele.chip}` : (onlineMac ? `${onlineMac.os || 'macOS'} · ARM64` : '—')}</b></div>
           <div className="mac-tele-item"><span>Wi-Fi (SSID)</span><b>{macTele?.wifi || '—'}</b></div>
           <div className="mac-tele-item"><span>IP ภายใน (LAN)</span><b>{macTele?.lanIp || '—'}</b></div>
