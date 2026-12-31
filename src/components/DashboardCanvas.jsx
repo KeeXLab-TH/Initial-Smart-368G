@@ -132,12 +132,12 @@ export default function DashboardCanvas({
       if (r.text.indexOf('LIMIT ') === 0) {
         ctx.save();
         const limStr = layers.limit ? `LIMIT ${v.lim}` : 'LIMIT --';
-        const fs = Math.max(12, r.fsize || 28);
+        const fs = Math.max(12, Math.min(r.fsize || 28, Math.round(r.h * 0.56)));
         ctx.font = `700 ${fs}px "${font}", "Noto Sans Thai", sans-serif`;
         ctx.fillStyle = (m === 's' && r.colS) ? r.colS : (r.colT || '#FFD21F');
         ctx.textAlign = 'center';
         ctx.textBaseline = 'alphabetic';
-        ctx.fillText(limStr, r.x + r.w * 0.72, r.baseY || (r.y + r.h * 0.78));
+        ctx.fillText(limStr, r.x + r.w * 0.69, r.baseY || (r.y + r.h * 0.78), Math.max(40, r.w * 0.44));
         ctx.restore();
         if (layers.box) drawRowBox(ctx, r);
         continue;
