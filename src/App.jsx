@@ -100,6 +100,9 @@ export default function App() {
   const [wasm, setWasm] = useState(null);
   const [wasmStatus, setWasmStatus] = useState('กำลังโหลด WASM…');
   const [themesExact, setThemesExact] = useState({});
+  const [fontTable, setFontTable] = useState([]);
+  const [bootLoading, setBootLoading] = useState(true);
+  const [bootFading, setBootFading] = useState(false);
   const [activeBikeTheme, setActiveBikeTheme] = useState('bighex');
   const [themeId, setThemeId] = useState(initialRoute.theme || 'bighex');
   const [query, setQuery] = useState('');
@@ -174,6 +177,16 @@ export default function App() {
   const [telnetUser, setTelnetUser] = useState('root');
   const [telnetPass, setTelnetPass] = useState('');
   const [showTelnetPw, setShowTelnetPw] = useState(false);
+  const [installTab, setInstallTab] = useState('setup'); // 'setup' | 'display' | 'help'
+  const [screenMode, setScreenMode] = useState('theme'); // 'theme' | 'factory_once' | 'factory_always'
+  const [dispLang, setDispLang] = useState('en'); // 'en' | 'th'
+  const [dispName, setDispName] = useState('Thanapoom');
+  const [dispTag, setDispTag] = useState('ขับขี่ปลอดภัย');
+  const [topoPin, setTopoPin] = useState('none');
+  const [stopEnabled, setStopEnabled] = useState(true);
+  const [stopDelay, setStopDelay] = useState(15);
+  const [showLogBox, setShowLogBox] = useState(true);
+  const [diagOutput, setDiagOutput] = useState('');
 
   const [rawState, setRawState] = useState({
     spd: 87, rpm: 6137, bar: 4, eco: 29.4, cool: 82, amb: 29, batt: 13.8,
@@ -184,6 +197,75 @@ export default function App() {
   const [layers, setLayers] = useState({
     base: true, anim: true, gauge: true, ovl: true, text: true, nb: false, box: false, limit: false,
   });
+
+  const bikeReady = target === 'bike' ? ztWifi.ok : connOk;
+
+  function getInstallBase() {
+    return target === 'bike' ? bikeIp.replace(/\/+$/, '') : '';
+  }
+
+  async function sendBikeCmd(path, successMsg, method = 'POST', body = undefined) {
+    if (!bikeReady) {
+      notify('ยังไม่ได้ต่อ Wi-Fi รถ (ZT_*) — ล็อกคำสั่งเพื่อความปลอดภัย', 'warn');
+      return;
+    }
+    const base = getInstallBase();
+    setInstallBusy(true);
+    try {
+      const r = await fetch(`${base}${path}`, {
+        method,
+        ...(body !== undefined ? { headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body } : {}),
+      });
+      const txt = await r.text();
+      setInstallLog(`[${method} ${path}] HTTP ${r.status}\n${txt}`);
+      setDiagOutput(txt || `HTTP ${r.status} OK`);
+      if (r.ok) {
+        notify(successMsg);
+        refreshState(true);
+      } else {
+        notify(`ส่งคำสั่งไม่สำเร็จ (HTTP ${r.status})`, 'warn');
+      }
+    } catch (e) {
+      setInstallLog(`เชื่อมต่อรถไม่ได้ (${e.message}) — ตรวจว่าต่อ Wi-Fi ZT_* อยู่`);
+      notify('ต่อรถไม่ได้ กรุณาเช็ก Wi-Fi ZT_*', 'warn');
+    } finally {
+      setInstallBusy(false);
+    }
+  }
+
+  async function saveDisplaySettings() {
+    const lines = [
+      `name=${dispName.trim()}`,
+      `tagline=${dispTag.trim()}`,
+      `pin=${topoPin === 'none' ? '' : topoPin}`,
+      `stop_s=${stopEnabled ? Math.max(3, Number(stopDelay) || 15) : 0}`,
+    ].join('\n');
+    await sendBikeCmd('/set', 'บันทึกการตั้งค่าหน้าจอลงรถแล้ว', 'POST', lines);
+  }
+
+  async function fetchBikeDiag(kind) {
+    const base = getInstallBase();
+    setInstallBusy(true);
+    try {
+      const ep = kind === 'log' ? '/log' : kind === 'state' ? '/state' : '/report';
+      const r = await fetch(`${base}${ep}`, { cache: 'no-store' });
+      const txt = await r.text();
+      if (kind === 'kernel') {
+        const lines = txt.split('\n').filter((l) => /Linux|kernel|boot@|mmcblk|CAUSE|enable=|bootfail=|theme=/i.test(l));
+        setDiagOutput(lines.length ? lines.join('\n') : txt.slice(0, 1200));
+      } else {
+        setDiagOutput(txt);
+      }
+      setShowLogBox(true);
+      notify(kind === 'state' ? 'อ่านสถานะรถเรียบร้อย' : kind === 'log' ? 'ดึง Log จากรถแล้ว' : 'สร้างรายงานตรวจสอบแล้ว');
+      if (kind === 'state') refreshState(true);
+    } catch (e) {
+      setDiagOutput(`ต่อรถไม่ได้ (${e.message}) — กรุณาต่อ Wi-Fi รถ ZT_* ก่อน`);
+      notify('ต่อ Wi-Fi รถไม่สำเร็จ', 'warn');
+    } finally {
+      setInstallBusy(false);
+    }
+  }
 
   function navigate(path, nextTheme) {
     if (nextTheme) setThemeId(nextTheme);
@@ -387,11 +469,22 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
+      const t0 = Date.now();
       try {
-        const tj = await (await fetch(`${ASSET_BASE}themes_exact.json`, { cache: 'no-store' })).json();
+        const [tj, ft] = await Promise.all([
+          fetch(`${ASSET_BASE}themes_exact.json`, { cache: 'no-store' }).then((r) => r.json()),
+          fetch(`${ASSET_BASE}font_table.json`, { cache: 'force-cache' }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+        ]);
         setThemesExact(tj);
+        if (Array.isArray(ft)) setFontTable(ft);
       } catch (e) {
         console.error(e);
+      } finally {
+        const remain = Math.max(0, 720 - (Date.now() - t0));
+        setTimeout(() => {
+          setBootFading(true);
+          setTimeout(() => setBootLoading(false), 320);
+        }, remain);
       }
       refreshState();
     })();
@@ -522,7 +615,7 @@ export default function App() {
       tyf: String(rawState.tyf), tyr: String(rawState.tyr),
       ttf: String(rawState.ttf), ttr: String(rawState.ttr),
       TLAB: 'TRIP A', tlab: 'TRIP A',
-      ECOL: 'ECONOMY', ML: 'L', MODEW: mode === 's' ? 'SPORT' : 'TOUR',
+      ECOL: 'ECONOMY', ML: mode === 's' ? 'S' : 'T', MODEW: mode === 's' ? 'SPORT' : 'TOUR',
       odo: String(rawState.odo), odo6: String(rawState.odo).padStart(6, '0'),
       trip: rawState.tripa.toFixed(1),
       tripa: rawState.tripa.toFixed(1),
@@ -559,6 +652,26 @@ export default function App() {
       return id.includes(q) || lbl.includes(q);
     });
   }, [themeList, query, cat]);
+
+  function getThemeFonts(id) {
+    const spec = themesExact[id];
+    if (!spec || !Array.isArray(spec.rows) || !fontTable.length) return [];
+    const seen = new Set();
+    for (const r of spec.rows) {
+      if (r.kind === 'text' && typeof r.fidx === 'number') {
+        const name = fontTable[r.fidx & 0xff];
+        if (name) seen.add(name);
+      }
+    }
+    return [...seen];
+  }
+
+  function getThemeFontFamilies(id) {
+    const names = getThemeFonts(id);
+    return [...new Set(names.map((n) => n.split('-')[0]))];
+  }
+
+  const activeThemeFonts = useMemo(() => getThemeFonts(themeId), [themesExact, fontTable, themeId]);
 
   const themeSpec = themesExact[themeId] || null;
   function setField(key, val) { setRawState((prev) => ({ ...prev, [key]: val })); }
@@ -970,6 +1083,24 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {bootLoading && (
+        <div className={`splash-screen ${bootFading ? 'fade-out' : ''}`} role="status" aria-live="polite">
+          <div className="splash-card">
+            <div className="splash-orbit">
+              <span className="splash-ring outer" />
+              <span className="splash-ring inner" />
+              <div className="splash-logo-wrap">
+                <img src={`${ASSET_BASE}logo.png`} alt="Initial Zontes SMART" />
+              </div>
+            </div>
+            <div className="splash-brand">
+              <b>Initial <span className="c-blue">Zontes</span> <span className="c-orange">SMART</span></b>
+              <small>กำลังเตรียมเอนจิน Rust WASM &amp; ธีมหน้าจอ TFT 1280×720…</small>
+            </div>
+            <div className="splash-bar"><span /></div>
+          </div>
+        </div>
+      )}
       {/* ===== PERSISTENT CLEAN TOPBAR ===== */}
       <header className="topbar">
         <div className="topbar-inner">
@@ -1158,6 +1289,11 @@ export default function App() {
                     <div>
                       <b>{THEME_LABELS[id] || id}</b>
                       <small>{spec?.rowCnt || 0} rows · {spec?.picCnt || 0} pics</small>
+                      {getThemeFontFamilies(id).length > 0 && (
+                        <small style={{ display: 'block', color: '#0090F7', marginTop: 2 }}>
+                          ฟอนต์: {getThemeFontFamilies(id).join(', ')}
+                        </small>
+                      )}
                     </div>
                     <div className="tcard-actions">
                       <button className="btn btn-navy" onClick={() => navigate(`/emulator/${id}`, id)}>จำลองจอ</button>
@@ -1173,7 +1309,7 @@ export default function App() {
 
       {/* ===== 3. EMULATOR (/emulator/:id) ===== */}
       {page === 'emulator' && (
-        <main className="page">
+        <main className="page page-emulator">
           <div className="page-head">
             <div>
               <h1>จำลองจอ TFT 1280×720 · {THEME_LABELS[themeId] || themeId}</h1>
@@ -1193,7 +1329,11 @@ export default function App() {
                     <button key={id} className={screen === id ? 'on' : ''} onClick={() => setScreen(id)}>{label}</button>
                   ))}
                 </div>
-                <div className="stage-meta">{mode === 's' ? 'SPORT' : 'TOUR'} · {font === 'auto' ? 'ฟอนต์แท้ตามธีม' : font}</div>
+                <div className="stage-meta">
+                  {mode === 's' ? 'SPORT' : 'TOUR'} · {font === 'auto'
+                    ? (activeThemeFonts.length ? `ฟอนต์แท้: ${activeThemeFonts.join(', ')}` : 'ฟอนต์แท้ตามธีม')
+                    : font}
+                </div>
               </div>
 
               <DashboardCanvas
@@ -1240,13 +1380,13 @@ export default function App() {
                     <select value={themeId} onChange={(e) => navigate(`/emulator/${e.target.value}`, e.target.value)}>
                       {themeList.map((id) => <option key={id} value={id}>{THEME_LABELS[id] || id}</option>)}
                     </select>
-                    <div className="grid2" style={{ marginTop: 8 }}>
+                    <div className="grid3-emu" style={{ marginTop: 6 }}>
                       <button className={`btn btn-tour ${mode === 't' ? 'active' : ''}`} onClick={() => setMode('t')}>TOUR (_t)</button>
                       <button className={`btn btn-sport ${mode === 's' ? 'active' : ''}`} onClick={() => setMode('s')}>SPORT (_s)</button>
+                      <button className={`btn ${demo ? 'btn-blue' : ''}`} onClick={() => setDemo((d) => !d)}>
+                        Auto: {demo ? 'ON' : 'OFF'}
+                      </button>
                     </div>
-                    <button className={`btn btn-block ${demo ? 'btn-blue' : ''}`} style={{ marginTop: 8 }} onClick={() => setDemo((d) => !d)}>
-                      Auto-Ride: {demo ? 'ON' : 'OFF'}
-                    </button>
                   </div>
 
                   <div className="sec">
@@ -1260,30 +1400,43 @@ export default function App() {
                       <button className={`btn ${camView === 'frame' ? 'btn-blue' : ''}`} onClick={() => setCamView('frame')}>กรอบกลาง (frame)</button>
                       <button className={`btn ${camView === 'full' ? 'btn-blue' : ''}`} onClick={() => setCamView('full')}>เต็มจอ (full)</button>
                     </div>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 12, cursor: 'pointer' }}>
-                      <input type="checkbox" checked={camEnabled} onChange={(e) => setCamEnabled(e.target.checked)} />
-                      เปิดใช้งานกล้องไฟเลี้ยวบนธีม (rc=1)
-                    </label>
+                    <button
+                      type="button"
+                      className={`layer-card cam-toggle-row ${camEnabled ? 'on' : ''}`}
+                      style={{ marginTop: 6, width: '100%' }}
+                      onClick={() => setCamEnabled((v) => !v)}
+                      aria-pressed={camEnabled}
+                    >
+                      <div className="layer-card-text">
+                        <b>เปิดกล้องหลังเมื่อเปิดไฟเลี้ยว</b>
+                        <small>โหมด rc=1 (ทำงานทุกธีม)</small>
+                      </div>
+                      <span className={`ios-switch ${camEnabled ? 'on' : ''}`} aria-hidden="true">
+                        <span className="ios-switch-knob" />
+                      </span>
+                    </button>
                   </div>
 
                   <div className="sec">
                     <h3>จำลองตัวแปรรถสด</h3>
-                    {[
-                      ['spd', 'ความเร็ว {spd}', 0, 180, 1, `${rawState.spd} km/h`],
-                      ['rpm', 'รอบเครื่อง {rpm}', 0, 10500, 50, `${rawState.rpm} rpm`],
-                      ['bar', 'ขีดน้ำมัน (0–6)', 0, 6, 1, `${rawState.bar} / 6`],
-                      ['eco', 'ประหยัดน้ำมัน {eco}', 12, 45, 0.1, `${rawState.eco.toFixed(1)} km/L`],
-                      ['cool', 'อุณหภูมิน้ำ {cool}', 40, 125, 1, `${rawState.cool} °C`],
-                      ['amb', 'อุณหภูมิอากาศ {amb}', 10, 50, 1, `${rawState.amb} °C`],
-                      ['batt', 'แบตเตอรี่ {batt}', 11.2, 14.8, 0.1, `${rawState.batt.toFixed(1)} V`],
-                      ['tyf', 'ลมยางหน้า {tyf}', 18, 45, 0.1, `${rawState.tyf} psi`],
-                      ['tyr', 'ลมยางหลัง {tyr}', 18, 50, 0.1, `${rawState.tyr} psi`],
-                    ].map(([key, label, min, max, step, display]) => (
-                      <div className="slider-row" key={key}>
-                        <div className="slider-head"><span>{label}</span><b>{display}</b></div>
-                        <input type="range" min={min} max={max} step={step} value={rawState[key]} onChange={(e) => setField(key, Number(e.target.value))} />
-                      </div>
-                    ))}
+                    <div className="sliders-grid">
+                      {[
+                        ['spd', 'ความเร็ว', 0, 180, 1, `${rawState.spd} km/h`],
+                        ['rpm', 'รอบเครื่อง', 0, 10500, 50, `${rawState.rpm} rpm`],
+                        ['bar', 'ขีดน้ำมัน', 0, 6, 1, `${rawState.bar} / 6`],
+                        ['eco', 'ประหยัดน้ำมัน', 12, 45, 0.1, `${rawState.eco.toFixed(1)} km/L`],
+                        ['cool', 'อุณหภูมิน้ำ', 40, 125, 1, `${rawState.cool} °C`],
+                        ['amb', 'อุณหภูมิอากาศ', 10, 50, 1, `${rawState.amb} °C`],
+                        ['batt', 'แบตเตอรี่', 11.2, 14.8, 0.1, `${rawState.batt.toFixed(1)} V`],
+                        ['tyf', 'ลมยางหน้า', 18, 45, 0.1, `${rawState.tyf} psi`],
+                        ['tyr', 'ลมยางหลัง', 18, 50, 0.1, `${rawState.tyr} psi`],
+                      ].map(([key, label, min, max, step, display]) => (
+                        <div className="slider-row" key={key}>
+                          <div className="slider-head"><span>{label}</span><b>{display}</b></div>
+                          <input type="range" min={min} max={max} step={step} value={rawState[key]} onChange={(e) => setField(key, Number(e.target.value))} />
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </>
               )}
@@ -1303,18 +1456,52 @@ export default function App() {
                       <option value="Kanit">Kanit-600</option>
                       <option value="IBMPlexSansThai">IBMPlexSansThai-600</option>
                     </select>
+                    {activeThemeFonts.length > 0 && (
+                      <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {activeThemeFonts.map((fn) => (
+                          <span key={fn} style={{
+                            fontSize: 11, fontWeight: 600, padding: '3px 8px',
+                            borderRadius: 999, background: '#EFF6FF', color: '#0B2545',
+                            border: '1px solid #BFDBFE',
+                          }}>
+                            {fn}.ttf
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="sec">
                     <h3>เลเยอร์ &amp; Masking</h3>
-                    <div className="checks">
+                    <div className="layer-grid">
                       {[
-                        ['base', 'ภาพฐาน ride_t/s'], ['anim', 'แอนิเมชัน'],
-                        ['gauge', 'เกจ (*_thr.png)'], ['ovl', 'หน้ากาก ride_ot/os'],
-                        ['text', 'ข้อความตรงพิกัด'], ['nb', 'โหมดโปร่งใส _nb'],
-                        ['box', 'แสดงกรอบพิกัด'], ['limit', 'จำลอง LIMIT'],
-                      ].map(([k, lbl]) => (
-                        <label key={k}><input type="checkbox" checked={layers[k]} onChange={() => toggleLayer(k)} />{lbl}</label>
-                      ))}
+                        ['base', 'ภาพฐานธีม', 'ride_t / ride_s'],
+                        ['anim', 'แอนิเมชัน', 'วงแหวน / เฟือง'],
+                        ['gauge', 'เกจวัดค่า', '*_thr.png / เข็ม'],
+                        ['ovl', 'หน้ากากทับหน้า', 'ride_ot / ride_os'],
+                        ['text', 'ข้อความพิกัดแท้', 'zt_theme.so'],
+                        ['nb', 'โหมดโปร่งใส', '_nb (พื้นหลังเอง)'],
+                        ['box', 'กรอบพิกัด Debug', 'x, y, w, h'],
+                        ['limit', 'จำลอง LIMIT', 'แจ้งเตือนความเร็ว'],
+                      ].map(([k, lbl, sub]) => {
+                        const on = Boolean(layers[k]);
+                        return (
+                          <button
+                            type="button"
+                            key={k}
+                            className={`layer-card ${on ? 'on' : ''}`}
+                            onClick={() => toggleLayer(k)}
+                            aria-pressed={on}
+                          >
+                            <div className="layer-card-text">
+                              <b>{lbl}</b>
+                              <small>{sub}</small>
+                            </div>
+                            <span className={`ios-switch ${on ? 'on' : ''}`} aria-hidden="true">
+                              <span className="ios-switch-knob" />
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </>
@@ -1340,15 +1527,81 @@ export default function App() {
         <main className="page">
           <div className="page-head">
             <div>
-              <h1>ติดตั้งธีม &amp; อัปโหลดลงรถ</h1>
-              <p>URL: <code>/install</code> · เชื่อมต่อผ่าน Local Mock หรือ Wi-Fi รถจริง <code>192.168.3.1:8080</code></p>
+              <h1>ติดตั้งธีม &amp; ตั้งค่าจอรถ</h1>
+              <p>URL: <code>/install</code> · ต่อ Wi-Fi รถ <code>ZT_*</code> (<code>192.168.3.1:8080</code>) หรือ Local Mock</p>
             </div>
-            <button className="btn" onClick={() => navigate(`/emulator/${themeId}`)}>ดูตัวอย่างจอจริง</button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn" onClick={() => fetchBikeDiag('state')}>อ่านสถานะรถ</button>
+              <button className="btn btn-blue" onClick={() => navigate(`/emulator/${themeId}`)}>ดูตัวอย่างจอจริง</button>
+            </div>
           </div>
 
+          {/* Sub-tabs inside /install */}
+          <div className="install-subtabs">
+            <button className={installTab === 'setup' ? 'on' : ''} onClick={() => setInstallTab('setup')}>
+              ภาพรวม &amp; ติดตั้งธีม
+            </button>
+            <button className={installTab === 'display' ? 'on' : ''} onClick={() => setInstallTab('display')}>
+              โหมดจอ &amp; ตั้งค่าจอ
+            </button>
+            <button className={installTab === 'help' ? 'on' : ''} onClick={() => setInstallTab('help')}>
+              ช่วยเหลือ &amp; ควบคุมจอ
+            </button>
+          </div>
+
+          {!bikeReady && (
+            <div className="wifi-lock-banner">
+              <div>
+                <b>ล็อกปุ่มสั่งงานชั่วคราว (ยังไม่ได้เชื่อมต่อ Wi-Fi รถ ZT_*)</b>
+                <small>เพื่อป้องกันการกดปุ่มผิดพลาด กรุณาเชื่อมต่อ Wi-Fi รถ <code>ZT_*</code> แล้วกดปุ่มเช็ก Wi-Fi (หรือสลับเป็น Mock Server เพื่อทดสอบ)</small>
+              </div>
+              <button className="btn btn-orange" onClick={checkZtBikeWifiDirect}>เช็ก Wi-Fi ZT_*</button>
+            </div>
+          )}
+
+          {installTab === 'setup' && (
           <div className="install-grid">
+            {/* ===== SYSTEM OVERVIEW CARD (matches bike status checklist) ===== */}
+            <section className="step-card">
+              <div className="step-head" style={{ justifyContent: 'space-between', width: '100%' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span className="step-num">✓</span>
+                  <div><h3>ภาพรวมจอรถ</h3><p>สถานะปัจจุบันจาก <code>/state</code></p></div>
+                </div>
+                <span className={`pill ${connOk ? 'pill-blue' : 'pill-orange'}`}>
+                  {connOk ? 'เชื่อมต่อแล้ว' : 'ยังไม่ได้ตรวจ'}
+                </span>
+              </div>
+              <div className="ov-list">
+                <div className="ov-row"><span>ตัวกันพัง (Failsafe)</span><b>{connOk ? 'พร้อม (MAXTRY=3)' : '—'}</b></div>
+                <div className="ov-row"><span>ธีม</span><b>{connOk ? (THEME_LABELS[activeBikeTheme] || activeBikeTheme) : '—'}</b></div>
+                <div className="ov-row"><span>จอตอนนี้</span><b>{connOk ? (bikeSys.factory ? 'จอโรงงาน' : 'ธีมแต่ง') : '—'}</b></div>
+                <div className="ov-row"><span>ไฟล์ธีม</span><b>{connOk ? `${activeBikeTheme} (${bikeSys.freeKb ? `${(bikeSys.freeKb / 1024).toFixed(1)} MB ว่าง` : 'พร้อม'})` : '—'}</b></div>
+                <div className="ov-row"><span>บูตล้ม (bootfail)</span><b>{connOk ? (bikeSys.faults?.length ? `${bikeSys.faults.length} ครั้ง` : '0 (ปกติ)') : '—'}</b></div>
+                <div className="ov-row"><span>สัญญาณชีพ (Heartbeat)</span><b>{connOk ? `${bikeSys.hb}${bikeSys.drawage !== null ? ` (${bikeSys.drawage}s)` : ''}` : '—'}</b></div>
+              </div>
+              <div className="grid2" style={{ marginTop: 10 }}>
+                <button className="btn btn-blue" disabled={installBusy || !bikeReady} onClick={runGuidedSystemInstall}>
+                  ติดตั้งธีม
+                </button>
+                <button
+                  className="btn btn-orange"
+                  disabled={installBusy || !bikeReady}
+                  onClick={() => setPopup({
+                    title: 'ถอนการติดตั้งและคืนจอเดิม?',
+                    body: 'ระบบจะสลับกลับไปใช้หน้าจอโรงงานเดิมทันที (POST /sys?do=factory) สามารถกลับมาเปิดธีมใหม่ได้ทุกเมื่อ',
+                    kind: 'orange',
+                    confirmText: 'ยืนยันคืนจอเดิม',
+                    onConfirm: () => { setPopup(null); triggerSafeRollback(); },
+                  })}
+                >
+                  ถอนการติดตั้ง คืนจอเดิม
+                </button>
+              </div>
+            </section>
+
             {/* ===== GUIDED SYSTEM INSTALLER & FAILSAFE PROGRESS ===== */}
-            <section className="installer-hero full-span">
+            <section className="installer-hero">
               <div className="installer-top">
                 <div>
                   <span className="installer-eyebrow">Wi-Fi Guided Installer · Failsafe Check</span>
@@ -1430,14 +1683,14 @@ export default function App() {
               <div className="installer-actions">
                 <button
                   className="btn btn-blue btn-lg"
-                  disabled={installBusy}
+                  disabled={installBusy || !bikeReady}
                   onClick={runGuidedSystemInstall}
                 >
                   {installBusy ? `กำลังดำเนินการ (${installPct}%)…` : pkgFile ? 'เริ่มติดตั้งแพ็กเกจ + เช็คตัวกันพัง' : 'เริ่มติดตั้งระบบ + เช็คตัวกันพัง'}
                 </button>
                 <button
                   className="btn btn-orange"
-                  disabled={installBusy}
+                  disabled={installBusy || !bikeReady}
                   onClick={() => setPopup({
                     title: 'สลับเป็นโหมดปลอดภัย (Factory)?',
                     body: 'ระบบจะส่งคำสั่ง POST /sys?do=factory เพื่อย้อนกลับไปใช้หน้าจอโรงงานเดิมทันที ใช้กรณีต้องการกู้คืนหน้าจอ',
@@ -1501,7 +1754,7 @@ export default function App() {
               </div>
               <div className="grid2">
                 <button className="btn btn-blue" disabled={installBusy} onClick={() => exportAndUploadBg(false)}>ดาวน์โหลด .raw</button>
-                <button className="btn btn-orange" disabled={installBusy} onClick={() => exportAndUploadBg(true)}>อัปโหลด /bg</button>
+                <button className="btn btn-orange" disabled={installBusy || !bikeReady} onClick={() => exportAndUploadBg(true)}>อัปโหลด /bg</button>
               </div>
               <div className="sec" style={{ marginTop: 4 }}>
                 <h3>ธีมส่วนตัว (ZTMINE 1 · /mine)</h3>
@@ -1511,7 +1764,7 @@ export default function App() {
                     <option value="2">Slot 2</option>
                     <option value="3">Slot 3</option>
                   </select>
-                  <button className="btn" style={{ flex: 1 }} disabled={installBusy} onClick={testMineSlot}>
+                  <button className="btn" style={{ flex: 1 }} disabled={installBusy || !bikeReady} onClick={testMineSlot}>
                     ทดสอบส่ง /mine?n={slot}
                   </button>
                 </div>
@@ -1549,6 +1802,215 @@ export default function App() {
               <div className="log-box">{installLog}</div>
             </section>
           </div>
+          )}
+
+          {/* ===== SUB-TAB 2: โหมดจอ & ตั้งค่าจอ ===== */}
+          {installTab === 'display' && (
+            <div className="install-grid">
+              {/* โหมดจอ */}
+              <section className="step-card">
+                <div className="step-head" style={{ justifyContent: 'space-between', width: '100%' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span className="step-num">จอ</span>
+                    <div><h3>โหมดจอ</h3><p>มีผลหลังดับแล้วเปิดกุญแจ</p></div>
+                  </div>
+                  <button className="btn" onClick={() => fetchBikeDiag('state')}>รีเฟรช</button>
+                </div>
+                <div className="grid3-emu">
+                  <button
+                    className={`btn ${screenMode === 'theme' ? 'btn-blue' : ''}`}
+                    disabled={installBusy || !bikeReady}
+                    onClick={() => { setScreenMode('theme'); sendBikeCmd('/sys?do=theme', 'ตั้งเป็นโหมดธีมแล้ว'); }}
+                  >
+                    ธีม
+                  </button>
+                  <button
+                    className={`btn ${screenMode === 'factory_once' ? 'btn-orange' : ''}`}
+                    disabled={installBusy || !bikeReady}
+                    onClick={() => { setScreenMode('factory_once'); sendBikeCmd('/set?look=factory', 'ตั้งเป็นจอโรงงาน 1 ครั้งแล้ว'); }}
+                  >
+                    จอโรงงาน 1 ครั้ง
+                  </button>
+                  <button
+                    className={`btn ${screenMode === 'factory_always' ? 'btn-navy' : ''}`}
+                    disabled={installBusy || !bikeReady}
+                    onClick={() => { setScreenMode('factory_always'); sendBikeCmd('/sys?do=factory', 'ตั้งเป็นจอโรงงานตลอดแล้ว'); }}
+                  >
+                    จอโรงงานตลอด
+                  </button>
+                </div>
+                <p className="hint">
+                  {connOk
+                    ? `เชื่อมต่อรถแล้ว (${bikeSys.id}) · จอปัจจุบัน: ${bikeSys.factory ? 'จอโรงงาน' : 'ธีมแต่ง'}`
+                    : 'ต่อรถไม่ได้ — ตรวจว่ายังต่อ Wi-Fi รถ ZT_* อยู่ และรถลงชุดที่มีหน้าเว็บพอร์ต 8080'}
+                </p>
+
+                {/* วิดีโอหน้าเข้า */}
+                <div className="sec" style={{ marginTop: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <h3 style={{ margin: 0 }}>วิดีโอหน้าเข้า (Welcome Video)</h3>
+                    <button className="btn" style={{ minHeight: 30, padding: '4px 10px', fontSize: 12 }} onClick={() => fetchBikeDiag('state')}>อ่านใหม่</button>
+                  </div>
+                  <div className="ov-row">
+                    <span>สถานะวิดีโอหน้าเข้า</span>
+                    <b>{connOk ? (bikeSys.wvideo ? `มีวิดีโอ (${bikeSys.wvideo})` : 'ยังไม่ได้ตั้งวิดีโอ') : 'ต่อ Wi-Fi รถก่อน แล้วกดปุ่มอ่านใหม่'}</b>
+                  </div>
+                </div>
+              </section>
+
+              {/* ตั้งค่าจอ */}
+              <section className="step-card">
+                <div className="step-head" style={{ justifyContent: 'space-between', width: '100%' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span className="step-num orange">⚙</span>
+                    <div><h3>ตั้งค่าจอ</h3><p>ปรับภาษา ข้อความต้อนรับ และหน้าจอดหยุดนิ่ง</p></div>
+                  </div>
+                  <button className="btn" onClick={() => fetchBikeDiag('state')}>รีเฟรช</button>
+                </div>
+
+                <div className="install-subtabs" style={{ marginBottom: 8 }}>
+                  <button
+                    className={dispLang === 'en' ? 'on' : ''}
+                    disabled={installBusy || !bikeReady}
+                    onClick={() => { setDispLang('en'); sendBikeCmd('/set?lang=en', 'เปลี่ยนภาษาจอเป็น English แล้ว'); }}
+                  >
+                    English
+                  </button>
+                  <button
+                    className={dispLang === 'th' ? 'on' : ''}
+                    disabled={installBusy || !bikeReady}
+                    onClick={() => { setDispLang('th'); sendBikeCmd('/set?lang=th', 'เปลี่ยนภาษาจอเป็น ไทย แล้ว'); }}
+                  >
+                    ไทย
+                  </button>
+                </div>
+
+                <div className="disp-form">
+                  <label>
+                    <span>ชื่อบนหน้าต้อนรับ</span>
+                    <input type="text" value={dispName} onChange={(e) => setDispName(e.target.value)} placeholder="เช่น BRIGHT หรือ ไบรท์" />
+                  </label>
+                  <label>
+                    <span>ข้อความใต้ชื่อ</span>
+                    <input type="text" value={dispTag} onChange={(e) => setDispTag(e.target.value)} placeholder="เช่น ขับขี่ปลอดภัย" />
+                  </label>
+                  <div className="ov-row">
+                    <span>หมุดแผนที่ธีม Topo</span>
+                    <select value={topoPin} onChange={(e) => setTopoPin(e.target.value)} style={{ width: 'auto', minHeight: 34, padding: '4px 10px' }}>
+                      <option value="none">ไม่แสดงหมุด</option>
+                      <option value="home">หมุดบ้าน (Home)</option>
+                      <option value="work">หมุดที่ทำงาน (Work)</option>
+                      <option value="trip">หมุดทริป (Trip)</option>
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    className={`layer-card ${stopEnabled ? 'on' : ''}`}
+                    onClick={() => setStopEnabled((v) => !v)}
+                  >
+                    <div className="layer-card-text">
+                      <b>แสดงหน้าจอดตอนหยุดนิ่ง</b>
+                      <small>สลับไปหน้า Stop อัตโนมัติเมื่อรถจอด</small>
+                    </div>
+                    <span className={`ios-switch ${stopEnabled ? 'on' : ''}`}><span className="ios-switch-knob" /></span>
+                  </button>
+                  <div className="ov-row">
+                    <span>ขึ้นหน้าจอดหลังหยุด (วินาที)</span>
+                    <input
+                      type="number"
+                      min={3}
+                      max={120}
+                      value={stopDelay}
+                      onChange={(e) => setStopDelay(Number(e.target.value))}
+                      style={{ width: 90, minHeight: 34, textAlign: 'center', fontWeight: 700 }}
+                    />
+                  </div>
+                  <button className="btn btn-blue btn-block" disabled={installBusy || !bikeReady} onClick={saveDisplaySettings}>
+                    บันทึกการตั้งค่าจอลงรถ (POST /set)
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* ===== SUB-TAB 3: ช่วยเหลือ & ควบคุมจอ ===== */}
+          {installTab === 'help' && (
+            <div className="install-grid">
+              <section className="step-card">
+                <div className="step-head">
+                  <span className="step-num">?</span>
+                  <div><h3>ช่วยเหลือ &amp; ตรวจสอบ</h3><p>อ่านอย่างเดียว ไม่เปลี่ยนอะไรในรถ · ต้องต่อ Wi-Fi รถ</p></div>
+                </div>
+                <div className="diag-pills">
+                  <button className="btn" disabled={installBusy || !bikeReady} onClick={() => fetchBikeDiag('report')}>
+                    ธีมมีปัญหา: สร้างรายงาน (/report)
+                  </button>
+                  <button className="btn" disabled={installBusy || !bikeReady} onClick={() => fetchBikeDiag('kernel')}>
+                    ตรวจ kernel ของรถ
+                  </button>
+                  <button className="btn" disabled={installBusy || !bikeReady} onClick={() => fetchBikeDiag('log')}>
+                    ดูผล (log)
+                  </button>
+                </div>
+
+                <button className="btn btn-blue btn-block btn-lg" style={{ marginTop: 6 }} disabled={installBusy} onClick={() => fetchBikeDiag('state')}>
+                  อ่านสถานะรถ (/state)
+                </button>
+
+                <div className="ctrl-tiles">
+                  <button
+                    className="ctrl-tile"
+                    disabled={installBusy || !bikeReady}
+                    onClick={() => sendBikeCmd(bikeSys.enable ? '/sys?do=disable' : '/sys?do=enable', bikeSys.enable ? 'ปิดธีมแล้ว' : 'เปิดธีมแล้ว')}
+                  >
+                    <span className="ctrl-tile-ico blue">🎨</span>
+                    <b>เปิด / ปิดธีม</b>
+                    <small>{bikeSys.enable ? 'สถานะ: เปิดอยู่' : 'สถานะ: ปิดอยู่'}</small>
+                  </button>
+                  <button
+                    className="ctrl-tile"
+                    disabled={installBusy || !bikeReady}
+                    onClick={() => setPopup({
+                      title: 'รีบูตหน้าจอรถ?',
+                      body: 'ส่งคำสั่งรีสตาร์ทหน้าจอ TFT ของรถ (POST /sys?do=reboot) ใช้เวลาประมาณ 5-10 วินาที',
+                      kind: 'orange',
+                      confirmText: 'ยืนยันรีบูตจอ',
+                      onConfirm: () => { setPopup(null); sendBikeCmd('/sys?do=reboot', 'ส่งคำสั่งรีบูตจอรถแล้ว'); },
+                    })}
+                  >
+                    <span className="ctrl-tile-ico orange">⏻</span>
+                    <b>รีบูตจอ</b>
+                    <small>รีสตาร์ท Launcher</small>
+                  </button>
+                  <button
+                    className="ctrl-tile"
+                    onClick={() => setShowLogBox((v) => !v)}
+                  >
+                    <span className="ctrl-tile-ico navy">{showLogBox ? '▲' : '▼'}</span>
+                    <b>{showLogBox ? 'ซ่อนบันทึก' : 'แสดงบันทึก'}</b>
+                    <small>สลับการแสดง Log</small>
+                  </button>
+                </div>
+              </section>
+
+              {showLogBox && (
+                <section className="step-card">
+                  <div className="step-head" style={{ justifyContent: 'space-between', width: '100%' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span className="step-num orange">LOG</span>
+                      <div><h3>ผลลัพธ์จากรถ (Report / Kernel / Log)</h3><p>ข้อมูลสดจาก <code>192.168.3.1:8080</code></p></div>
+                    </div>
+                    <button className="btn" onClick={() => { navigator.clipboard.writeText(diagOutput || installLog); notify('คัดลอกบันทึกแล้ว'); }}>
+                      คัดลอก
+                    </button>
+                  </div>
+                  <div className="log-box" style={{ minHeight: 260, maxHeight: 380 }}>
+                    {diagOutput || installLog}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
         </main>
       )}
 
@@ -1765,7 +2227,14 @@ export default function App() {
       )}
 
       <footer className="app-footer">
-        <strong>Initial Zontes SMART</strong> · พัฒนาโดย <strong>ธนภูมิ แดงประดับ</strong>
+        <div className="app-footer-pill">
+          <img src={`${ASSET_BASE}logo.png`} alt="" aria-hidden="true" />
+          <span>
+            <strong>Initial <span className="c-blue">Zontes</span> <span className="c-orange">SMART</span></strong>
+            <i className="footer-sep" />
+            พัฒนาโดย <strong>ธนภูมิ แดงประดับ</strong>
+          </span>
+        </div>
       </footer>
 
       {/* Mobile-only floating bottom navigation */}

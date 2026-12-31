@@ -206,6 +206,7 @@ export default function DashboardCanvas({
 
   function drawExactTextRows(ctx, rows, v, m, fontTable) {
     const skip = {};
+    let lastLeftRow = null; // { y, right } for anti-overlap on adjacent b3=0 unit labels
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (r.kind !== 'text' || !r.text || skip[i]) continue;
@@ -220,6 +221,13 @@ export default function DashboardCanvas({
       let drawY = (r.baseY && r.baseY > r.y && r.baseY < r.y + r.h + 40) ? r.baseY : (r.y + r.h * 0.78);
       if (themeId === 'bigdial' && (r.text === '{ttf} °C' || r.text === '{ttr} °C')) {
         drawY -= 5;
+      }
+      const isDashPillTheme = themeId === 'dashgreen' || themeId === 'dashblue' || themeId === 'nobggreen' || themeId === 'nobgblue';
+      if (isDashPillTheme && r.y === 150 && r.h === 70) {
+        drawY += 7;
+      }
+      if (themeId === 'slope' && r.y === 666) {
+        drawY = 694;
       }
       const resolveRowText = (row) => {
         if (row.text === 'LIMIT {lim}' && !layers.limit) return 'LIMIT --';
@@ -273,7 +281,8 @@ export default function DashboardCanvas({
         }
         for (const p of parts) {
           cx += p.gap * scale;
-          const pY = (p.row.baseY && p.row.baseY > p.row.y && p.row.baseY < p.row.y + p.row.h + 40) ? p.row.baseY : drawY;
+          let pY = (p.row.baseY && p.row.baseY > p.row.y && p.row.baseY < p.row.y + p.row.h + 40) ? p.row.baseY : drawY;
+          if (isDashPillTheme && r.y === 150 && r.h === 70) pY += 7;
           ctx.font = rowFontSpec({ ...p.row, fsize: Math.max(10, Math.round(p.fs * scale)) }, font, fontTable);
           ctx.fillStyle = p.color;
           ctx.fillText(p.text, cx, pY);
@@ -291,9 +300,20 @@ export default function DashboardCanvas({
       ctx.fillStyle = color;
       ctx.textBaseline = 'alphabetic';
       let drawX = r.x;
-      if (b3 === 0) {
+      if (isDashPillTheme && (r.text.includes('{tripa}') || r.text.includes('{tripb}'))) {
+        ctx.textAlign = 'right';
+        drawX = 258;
+      } else if (isDashPillTheme && r.text === 'PSI' && (r.y === 616 || r.y === 666)) {
         ctx.textAlign = 'left';
-        drawX = r.x + (r.padX || 0);
+        drawX = r.x;
+      } else if (b3 === 0) {
+        ctx.textAlign = 'left';
+        drawX = r.x;
+        // Only nudge right if previous standalone text on the same line would collide/touch (e.g. italic Bangers 11.3 + L)
+        if (r.padX > 0 && lastLeftRow && lastLeftRow.y === r.y && lastLeftRow.right + 5 > drawX) {
+          drawX = lastLeftRow.right + 5;
+        }
+        lastLeftRow = { y: r.y, right: drawX + ctx.measureText(str).width };
       } else if (b3 === 2) {
         ctx.textAlign = 'right';
         drawX = r.x + r.w;
@@ -301,14 +321,23 @@ export default function DashboardCanvas({
         ctx.textAlign = 'center';
         drawX = r.x + r.w / 2;
       }
-      if (r.b2 === 2 && alHi === 1) {
-        // Outlined sticker-style digits (e.g. Mountain Camp speed: white fill + dark border)
+      if (r.b2 === 2) {
         ctx.lineJoin = 'round';
-        ctx.lineWidth = Math.max(4, Math.round(fs * 0.085));
-        ctx.strokeStyle = color;
-        ctx.strokeText(str, drawX, drawY);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(str, drawX, drawY);
+        if (themeId === 'slope') {
+          // Hollow outlined digits on Slope (matches p_slope_t.jpg)
+          ctx.lineWidth = Math.max(4, Math.round(fs * 0.05));
+          ctx.strokeStyle = color;
+          ctx.fillStyle = '#04070c';
+          ctx.strokeText(str, drawX, drawY);
+          ctx.fillText(str, drawX, drawY);
+        } else {
+          // Outlined sticker-style text (camp speed, campfire/comic clock & MODE: white fill + dark border)
+          ctx.lineWidth = Math.max(3, Math.round(fs * 0.09));
+          ctx.strokeStyle = color;
+          ctx.strokeText(str, drawX, drawY);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(str, drawX, drawY);
+        }
       } else {
         ctx.fillText(str, drawX, drawY);
       }
