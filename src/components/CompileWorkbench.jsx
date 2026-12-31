@@ -296,17 +296,17 @@ export default function CompileWorkbench({ onNotify }) {
               <b>MacBook Air M1 ต้องทำอะไร (ก๊อปวางทีละขั้น · ทำครั้งเดียวจบ):</b>
               <ol>
                 <li>
-                  ลง Node 20 &amp; CocoaPods:
+                  ลง Node 22 &amp; CocoaPods:
                   <div className="cmd-copy-row">
-                    <code>brew install node@20 cocoapods</code>
-                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('brew install node@20 cocoapods'); onNotify?.('คัดลอกขั้นที่ 1 แล้ว'); }}>คัดลอก</button>
+                    <code>brew install node@22 cocoapods</code>
+                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('brew install node@22 cocoapods'); onNotify?.('คัดลอกขั้นที่ 1 แล้ว'); }}>คัดลอก</button>
                   </div>
                 </li>
                 <li>
-                  เพิ่ม Node 20 เข้า PATH:
+                  เพิ่ม Node 22 เข้า PATH:
                   <div className="cmd-copy-row">
-                    <code>echo &apos;export PATH=&quot;/opt/homebrew/opt/node@20/bin:$PATH&quot;&apos; &gt;&gt; ~/.zshrc &amp;&amp; source ~/.zshrc</code>
-                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('echo \'export PATH="/opt/homebrew/opt/node@20/bin:$PATH"\' >> ~/.zshrc && source ~/.zshrc'); onNotify?.('คัดลอกขั้นที่ 2 แล้ว'); }}>คัดลอก</button>
+                    <code>echo &apos;export PATH=&quot;/opt/homebrew/opt/node@22/bin:$PATH&quot;&apos; &gt;&gt; ~/.zshrc &amp;&amp; source ~/.zshrc</code>
+                    <button type="button" className="btn-copy-xs" onClick={() => { navigator.clipboard.writeText('echo \'export PATH="/opt/homebrew/opt/node@22/bin:$PATH"\' >> ~/.zshrc && source ~/.zshrc'); onNotify?.('คัดลอกขั้นที่ 2 แล้ว'); }}>คัดลอก</button>
                   </div>
                 </li>
                 <li>
