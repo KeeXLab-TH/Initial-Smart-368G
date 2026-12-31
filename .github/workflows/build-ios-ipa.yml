@@ -66,16 +66,19 @@ jobs:
           # Raise iOS deployment target to 15.0 (required by Xcode 27.x and @capgo/capacitor-updater)
           perl -i -pe "s/^#?\s*platform\s+:ios,\s*['\"]\d+(?:\.\d+)?['\"]/platform :ios, '15.0'/" ios/App/Podfile
           perl -i -pe "s/IPHONEOS_DEPLOYMENT_TARGET = \d+(?:\.\d+)?;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" ios/App/App.xcodeproj/project.pbxproj
-          cat >> ios/App/Podfile <<'EOF'
-
-          post_install do |installer|
-            installer.pods_project.targets.each do |target|
-              target.build_configurations.each do |config|
-                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
-              end
-            end
-          end
-          EOF
+          # Inject into the EXISTING post_install block (Podfile only allows one post_install hook)
+          node -e "
+            const fs = require('fs');
+            const p = 'ios/App/Podfile';
+            let s = fs.readFileSync(p, 'utf8');
+            const snippet = \"  installer.pods_project.targets.each do |target|\\n    target.build_configurations.each do |config|\\n      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'\\n    end\\n  end\\n\";
+            if (/post_install\s+do\s+\|installer\|/.test(s)) {
+              s = s.replace(/post_install\s+do\s+\|installer\|\s*\n/, (m) => m + snippet);
+            } else {
+              s += '\\npost_install do |installer|\\n' + snippet + 'end\\n';
+            }
+            fs.writeFileSync(p, s);
+          "
           npx cap sync ios
 
           # Inject 1024x1024 RGB App Icon from Logo.png
