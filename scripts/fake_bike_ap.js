@@ -675,15 +675,23 @@ Write-Output "OK|$($mgr.GetCurrentAccessPointConfiguration().Ssid)"
 
   hotspotState.active = true;
   await new Promise((r) => setTimeout(r, 1500));
-  const ifaces = getLocalInterfaces();
-  const has31 = ifaces.some((x) => x.address === '192.168.3.1');
+  let ifaces = getLocalInterfaces();
+  let has31 = ifaces.some((x) => x.address === '192.168.3.1');
   const hsIf = ifaces.find((x) => x.isHotspotLikely) || ifaces.find((x) => x.address === '192.168.137.1');
+
+  if (bind19216831 && adminNow && hsIf && !has31) {
+    const addIpPs = `netsh interface ipv4 add address name="${hsIf.name}" address=192.168.3.1 mask=255.255.255.0 store=active | Out-Null`;
+    await runPowerShell(addIpPs, 10000);
+    await new Promise((r) => setTimeout(r, 500));
+    ifaces = getLocalInterfaces();
+    has31 = ifaces.some((x) => x.address === '192.168.3.1');
+  }
 
   let extraMsg = '';
   if (has31) {
     hotspotState.bound19216831 = true;
     hotspotState.hotspotIp = '192.168.3.1';
-    extraMsg = ' (ตั้งวง Hotspot เป็น 192.168.3.1 + เปิด Firewall พอร์ต 8080/23 แล้ว!)';
+    extraMsg = ' (ผูก 192.168.3.1 + เปิด Firewall พอร์ต 8080/23 สำเร็จ!)';
   } else if (bind19216831 && !adminNow) {
     hotspotState.bound19216831 = false;
     hotspotState.hotspotIp = hsIf ? hsIf.address : '192.168.137.1';
