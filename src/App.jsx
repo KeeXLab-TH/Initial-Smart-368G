@@ -106,6 +106,8 @@ export default function App() {
   const [userBgName, setUserBgName] = useState('');
   const [otaInfo, setOtaInfo] = useState({ status: 'พร้อมเช็กเวอร์ชันล่าสุดจาก GitHub', version: '', url: '' });
   const [otaBusy, setOtaBusy] = useState(false);
+  const [btState, setBtState] = useState({ connected: false, name: '', supported: typeof navigator !== 'undefined' && !!navigator.bluetooth, device: null });
+  const [ztWifi, setZtWifi] = useState({ checked: false, ok: false, label: 'กำลังตรวจ Wi-Fi ZT…' });
   const [turnSignal, setTurnSignal] = useState('off'); // 'off' | 'l' | 'r'
   const [camView, setCamView] = useState('frame'); // 'frame' | 'full'
   const [camEnabled, setCamEnabled] = useState(true);
@@ -185,9 +187,68 @@ export default function App() {
         else if (k === 'fault' && v) parsed.faults.push(v);
       }
       setBikeSys((prev) => ({ ...prev, ...parsed }));
+      const isZt = (parsed.id && /^ZT-/i.test(parsed.id)) || st.includes('theme=');
+      setZtWifi({
+        checked: true,
+        ok: isZt,
+        label: isZt ? `ต่อ ZT แล้ว (${parsed.id || 'ZT Wi-Fi'})` : 'ไม่พบสัญญาณ ZT',
+      });
       notify('อัปเดตสถานะรถเรียบร้อย');
     } catch {
       setConnOk(false);
+      setZtWifi({ checked: true, ok: false, label: 'ยังไม่ได้ต่อ Wi-Fi ZT_*' });
+    }
+  }
+
+  async function checkZtBikeWifiDirect() {
+    setZtWifi({ checked: false, ok: false, label: 'กำลังตรวจ 192.168.3.1…' });
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 2500);
+      const r = await fetch('http://192.168.3.1:8080/state', { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(tm);
+      if (r.ok) {
+        const txt = await r.text();
+        const m = /id=(ZT-[0-9A-Z-]+)/i.exec(txt);
+        setConnOk(true);
+        setZtWifi({ checked: true, ok: true, label: `ต่อ Wi-Fi ZT แล้ว (${m ? m[1] : 'ZT_*'})` });
+        notify('ตรวจพบ Wi-Fi รถ ZT_* แล้ว');
+        return;
+      }
+    } catch {}
+    // Fallback to local/mock /state
+    await refreshState();
+  }
+
+  async function toggleBluetooth() {
+    if (btState.connected && btState.device) {
+      try { btState.device.gatt.disconnect(); } catch {}
+      setBtState((p) => ({ ...p, connected: false, name: '', device: null }));
+      notify('ตัดการเชื่อมต่อ Bluetooth แล้ว');
+      return;
+    }
+    if (!navigator.bluetooth) {
+      setPopup({
+        title: 'เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth',
+        body: 'iOS Safari ยังไม่เปิด Web Bluetooth · กรุณาเปิดใช้ Chrome / Edge บน Android หรือ PC เพื่อสแกนเชื่อมต่อ Bluetooth ของรถ (ส่วนการเช็ก Wi-Fi ZT_* ใช้งานได้ทุกเครื่องครับ)',
+        kind: 'orange',
+        confirmText: 'เข้าใจแล้ว',
+        onConfirm: () => setPopup(null),
+      });
+      return;
+    }
+    try {
+      const dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true });
+      dev.addEventListener('gattserverdisconnected', () => {
+        setBtState((p) => ({ ...p, connected: false, name: '', device: null }));
+      });
+      if (dev.gatt) {
+        try { await dev.gatt.connect(); } catch {}
+      }
+      setBtState({ connected: true, name: dev.name || 'Zontes BT', supported: true, device: dev });
+      notify(`เชื่อมต่อ Bluetooth: ${dev.name || 'Zontes BT'}`);
+    } catch (e) {
+      if (e && e.name !== 'NotFoundError') notify('เชื่อมต่อ Bluetooth ไม่สำเร็จ', 'warn');
     }
   }
 
@@ -554,6 +615,23 @@ export default function App() {
                 <div className="qstat"><span>น้ำมัน</span><b>{telemetry.fuel}<small>L</small></b></div>
                 <div className="qstat"><span>แบตเตอรี่</span><b>{telemetry.batt}<small>V</small></b></div>
                 <div className="qstat"><span>ระยะทางที่เหลือ</span><b>{telemetry.range}<small>km</small></b></div>
+              </div>
+
+              <div className="conn-panel">
+                <div className={`conn-tile ${ztWifi.ok ? 'active' : 'warn'}`}>
+                  <div className="conn-tile-head"><span>Wi-Fi รถ (ZT_*)</span><span>{Ico.wifi}</span></div>
+                  <b>{ztWifi.label}</b>
+                  <small>{ztWifi.ok ? 'พร้อมส่งธีมและอัปเดตลงรถ' : 'กรุณาต่อ Wi-Fi ชื่อขึ้นต้น ZT'}</small>
+                  <button className="btn btn-blue" onClick={checkZtBikeWifiDirect}>เช็ก Wi-Fi ZT</button>
+                </div>
+                <div className={`conn-tile ${btState.connected ? 'active' : ''}`}>
+                  <div className="conn-tile-head"><span>Bluetooth</span><span>{Ico.bolt}</span></div>
+                  <b>{btState.connected ? btState.name : 'ยังไม่เชื่อมต่อ'}</b>
+                  <small>{btState.supported ? 'สแกนหาสัญญาณรถผ่าน Web BT' : 'ใช้ได้บน Chrome / Edge'}</small>
+                  <button className={`btn ${btState.connected ? 'btn-orange' : 'btn-navy'}`} onClick={toggleBluetooth}>
+                    {btState.connected ? 'ตัดการเชื่อมต่อ' : 'เชื่อมต่อ Bluetooth'}
+                  </button>
+                </div>
               </div>
             </section>
 

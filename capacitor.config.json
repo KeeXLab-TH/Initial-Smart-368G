@@ -1,0 +1,23 @@
+{
+  "appId": "com.initial.smart368g",
+  "appName": "Initial Zontes SMART",
+  "webDir": "dist",
+  "server": {
+    "cleartext": true,
+    "allowNavigation": [
+      "192.168.3.1",
+      "192.168.3.1:8080",
+      "localhost",
+      "localhost:*"
+    ]
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "allowsLinkPreview": false
+  }
+}
