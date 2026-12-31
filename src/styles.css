@@ -865,6 +865,44 @@ input[type="range"] { width: 100%; height: 22px; accent-color: var(--blue); curs
 .ota-toast-actions .btn { min-height: 36px; font-size: 12.5px; padding: 6px 10px; }
 .ota-toast-actions .btn-block { grid-column: 1 / -1; }
 
+/* ===== DESKTOP-ONLY ADMIN COMPILE WORKBENCH (/compile) ===== */
+.mobile-compile-guard { display: none; padding: 20px 16px; }
+.desktop-only-block { display: block; }
+@media (max-width: 959px) {
+  .desktop-only { display: none !important; }
+  .desktop-only-block { display: none; }
+  .mobile-compile-guard { display: block; }
+}
+.compile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.compile-targets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.target-card {
+  border: 1.5px solid var(--line);
+  background: var(--bg);
+  border-radius: 14px;
+  padding: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.target-card:hover { border-color: var(--blue); }
+.target-card.on {
+  background: var(--blue-soft);
+  border-color: var(--blue);
+}
+.target-card b { display: block; font-size: 13px; color: var(--navy); }
+.target-card small { display: block; font-size: 11px; color: var(--navy-muted); margin-top: 2px; line-height: 1.35; }
+.compile-studio-wrap { margin-top: 26px; }
+
 @media (max-width: 1080px) {
   .sys-grid { grid-template-columns: 1fr; }
 }

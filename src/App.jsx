@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import DashboardCanvas from './components/DashboardCanvas.jsx';
+import CompileWorkbench from './components/CompileWorkbench.jsx';
 import {
   APP_BUILTIN_VERSION,
   activateOtaBundle,
@@ -59,6 +60,7 @@ function parsePath(pathname) {
   if (clean.startsWith('/emulator/')) return { page: 'emulator', theme: decodeURIComponent(clean.slice('/emulator/'.length)) };
   if (clean === '/install') return { page: 'install', theme: null };
   if (clean === '/system') return { page: 'system', theme: null };
+  if (clean === '/compile') return { page: 'compile', theme: null };
   if (clean === '/account') return { page: 'account', theme: null };
   return { page: 'home', theme: null };
 }
@@ -969,6 +971,7 @@ export default function App() {
             <button className={`dnav-link ${page === 'emulator' ? 'on' : ''}`} onClick={() => navigate(`/emulator/${themeId}`)}>{Ico.gauge} จำลองจอ</button>
             <button className={`dnav-link ${page === 'install' ? 'on' : ''}`} onClick={() => navigate('/install')}>{Ico.wrench} ติดตั้ง</button>
             <button className={`dnav-link ${page === 'system' ? 'on' : ''}`} onClick={() => { navigate('/system'); loadReport(); }}>{Ico.bolt} ข้อมูลรถ</button>
+            <button className={`dnav-link desktop-only ${page === 'compile' ? 'on' : ''}`} onClick={() => navigate('/compile')}>{Ico.wrench} คอมไพล์</button>
             <button className={`dnav-link ${page === 'account' ? 'on' : ''}`} onClick={() => navigate('/account')}>{Ico.user} บัญชี</button>
           </nav>
 
@@ -1660,6 +1663,29 @@ export default function App() {
           </main>
         );
       })()}
+
+      {/* ===== 5.5. DESKTOP-ONLY ADMIN COMPILE WORKBENCH (/compile) ===== */}
+      {page === 'compile' && !authUser && renderAdminLogin('คอมไพล์โปรแกรม · MacBook Studio')}
+      {page === 'compile' && authUser && (
+        <>
+          <div className="mobile-compile-guard">
+            <div className="card" style={{ textAlign: 'center', padding: 28 }}>
+              <h2 style={{ margin: '0 0 8px' }}>หน้านี้ใช้งานได้เฉพาะบนคอมพิวเตอร์</h2>
+              <p className="hint" style={{ margin: '0 0 16px' }}>กรุณาเปิด URL <code>/compile</code> บน PC หรือ MacBook เพื่อควบคุม MacBook Build Server และใช้ Background Studio 1280×720</p>
+              <button className="btn btn-blue" onClick={() => navigate('/')}>กลับหน้าหลัก</button>
+            </div>
+          </div>
+          <div className="desktop-only-block">
+            <CompileWorkbench
+              wasm={wasm}
+              themeId={themeId}
+              mode={mode}
+              onModeChange={setMode}
+              onNotify={notify}
+            />
+          </div>
+        </>
+      )}
 
       {/* ===== 6. ACCOUNT PAGE (/account) ===== */}
       {page === 'account' && (
