@@ -217,7 +217,10 @@ export default function DashboardCanvas({
           ? '#EF4444'
           : (m === 's' && r.colS) ? r.colS : (r.colT || '#FFFFFF');
       const fs = Math.max(10, r.fsize || 24);
-      const drawY = (r.baseY && r.baseY > r.y && r.baseY < r.y + r.h + 40) ? r.baseY : (r.y + r.h * 0.78);
+      let drawY = (r.baseY && r.baseY > r.y && r.baseY < r.y + r.h + 40) ? r.baseY : (r.y + r.h * 0.78);
+      if (themeId === 'bigdial' && (r.text === '{ttf} °C' || r.text === '{ttr} °C')) {
+        drawY -= 5;
+      }
       const resolveRowText = (row) => {
         if (row.text === 'LIMIT {lim}' && !layers.limit) return 'LIMIT --';
         return resolveTemplate(row.text, v, false);
