@@ -103,6 +103,11 @@ jobs:
           EOF
 
           PLIST=ios/App/App/Info.plist
+          APP_VER="${{ inputs.version != '' && inputs.version || github.ref_name }}"
+          APP_VER="${APP_VER#v}"
+          case "$APP_VER" in [0-9]*.[0-9]*.[0-9]*) ;; *) APP_VER="1.4.2" ;; esac
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VER" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $APP_VER" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER}" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string ${GITHUB_RUN_NUMBER}" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'Initial Zontes SMART'" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 'Initial Zontes SMART'" "$PLIST"
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsArbitraryLoads true" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST"
