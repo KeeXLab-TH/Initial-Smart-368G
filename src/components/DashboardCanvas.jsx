@@ -1,0 +1,460 @@
+import React, { useEffect, useRef } from 'react';
+
+const W = 1280;
+const H = 720;
+
+function isUnitText(t) {
+  return t === 'km' || t === 'km/L' || t === 'L' || t === 'V' || t === 'h' || t === 'psi' || t === '°C' || t === 'KM/H';
+}
+
+function resolveTemplate(tpl, v) {
+  if (!tpl) return '';
+  return tpl.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (v[k] !== undefined ? v[k] : `{${k}}`));
+}
+
+export default function DashboardCanvas({
+  wasm,
+  themeSpec,
+  themeId,
+  mode,
+  screen,
+  font,
+  telemetry,
+  rawState,
+  layers,
+  userBg,
+  animAngle,
+  canvasRefExternal,
+  turnSignal = 'off', // 'off' | 'l' | 'r'
+  camView = 'frame',  // 'frame' | 'full'
+  camEnabled = true,
+  blinkOn = true,
+}) {
+  const localRef = useRef(null);
+  const cvRef = canvasRefExternal || localRef;
+  const imgCacheRef = useRef({});
+  const pxCacheRef = useRef({});
+  const gaugeCanvasRef = useRef(null);
+
+  if (!gaugeCanvasRef.current) {
+    gaugeCanvasRef.current = document.createElement('canvas');
+  }
+
+  function loadImg(url) {
+    if (!url) return Promise.resolve(null);
+    const cache = imgCacheRef.current;
+    if (cache[url] !== undefined) return Promise.resolve(cache[url]);
+    return new Promise((resolve) => {
+      const im = new Image();
+      im.crossOrigin = 'anonymous';
+      im.onload = () => { cache[url] = im; resolve(im); };
+      im.onerror = () => { cache[url] = null; resolve(null); };
+      im.src = url;
+    });
+  }
+
+  function getImageRGBA(im, w, h, key) {
+    const cache = pxCacheRef.current;
+    if (cache[key]) return cache[key];
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const cx = c.getContext('2d');
+    cx.drawImage(im, 0, 0, w, h);
+    const data = cx.getImageData(0, 0, w, h).data;
+    cache[key] = data;
+    return data;
+  }
+
+  function drawGaugeWithWasm(ctx, im, thrIm, row, pct, key) {
+    const { x, y, w, h } = row;
+    const p = Math.max(0, Math.min(1, pct));
+    if (p <= 0.004 || !im) return;
+
+    if (thrIm && wasm && typeof wasm.apply_threshold_mask === 'function') {
+      const src = getImageRGBA(im, w, h, `src:${key}`);
+      const thr = getImageRGBA(thrIm, w, h, `thr:${key}`);
+      const masked = wasm.apply_threshold_mask(src, thr, p);
+      const gc = gaugeCanvasRef.current;
+      gc.width = w;
+      gc.height = h;
+      const gctx = gc.getContext('2d');
+      const imgData = gctx.createImageData(w, h);
+      imgData.data.set(masked);
+      gctx.putImageData(imgData, 0, 0);
+      ctx.drawImage(gc, x, y, w, h);
+      return;
+    }
+
+    // Pure JS fallback (identical math) if WASM still initializing
+    if (thrIm) {
+      const src = getImageRGBA(im, w, h, `src:${key}`);
+      const thr = getImageRGBA(thrIm, w, h, `thr:${key}`);
+      const gc = gaugeCanvasRef.current;
+      gc.width = w;
+      gc.height = h;
+      const gctx = gc.getContext('2d');
+      const imgData = gctx.createImageData(w, h);
+      const dst = imgData.data;
+      const cutoff = p * 255;
+      for (let i = 0; i < src.length; i += 4) {
+        const gray = thr[i + 3] < 16 ? 255 : (thr[i] + thr[i + 1] + thr[i + 2]) / 3;
+        if (src[i + 3] > 0 && gray <= cutoff) {
+          dst[i] = src[i];
+          dst[i + 1] = src[i + 1];
+          dst[i + 2] = src[i + 2];
+          dst[i + 3] = src[i + 3];
+        }
+      }
+      gctx.putImageData(imgData, 0, 0);
+      ctx.drawImage(gc, x, y, w, h);
+    }
+  }
+
+  function drawRowBox(ctx, r) {
+    ctx.save();
+    ctx.strokeStyle = r.kind === 'gauge' ? '#fb923c' : r.kind === 'anim' ? '#c084fc' : '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+    ctx.restore();
+  }
+
+  function drawExactTextRows(ctx, rows, v, m) {
+    const skip = {};
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (r.kind !== 'text' || !r.text || skip[i]) continue;
+
+      if (r.text.indexOf('LIMIT ') === 0) {
+        ctx.save();
+        const limStr = layers.limit ? `LIMIT ${v.lim}` : 'LIMIT --';
+        const fs = Math.max(12, r.fsize || 28);
+        ctx.font = `700 ${fs}px "${font}", "Noto Sans Thai", sans-serif`;
+        ctx.fillStyle = (m === 's' && r.colS) ? r.colS : (r.colT || '#FFD21F');
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(limStr, r.x + r.w * 0.72, r.baseY || (r.y + r.h * 0.78));
+        ctx.restore();
+        if (layers.box) drawRowBox(ctx, r);
+        continue;
+      }
+
+      const color = (m === 's' && r.colS) ? r.colS : (r.colT || '#FFFFFF');
+      const fs = Math.max(10, r.fsize || 24);
+      const drawY = (r.baseY && r.baseY > r.y && r.baseY < r.y + r.h + 40) ? r.baseY : (r.y + r.h * 0.78);
+      const str = resolveTemplate(r.text, v);
+
+      if (r.y === 0 && r.w === 1280) {
+        ctx.save();
+        ctx.font = `700 ${fs}px "${font}", "Noto Sans Thai", sans-serif`;
+        ctx.fillStyle = color;
+        ctx.textBaseline = 'alphabetic';
+        if (r.text.indexOf('{amb}') >= 0) {
+          ctx.textAlign = 'right';
+          ctx.fillText(str, 540, drawY);
+        } else if (r.text.indexOf('{batt}') >= 0) {
+          ctx.textAlign = 'left';
+          ctx.fillText(str, 756, drawY);
+        } else {
+          ctx.textAlign = 'center';
+          ctx.fillText(str, 640, drawY);
+        }
+        ctx.restore();
+        if (layers.box) drawRowBox(ctx, r);
+        continue;
+      }
+
+      if (r.text === '{MODE}') {
+        ctx.save();
+        ctx.font = `700 ${fs}px "${font}", "Noto Sans Thai", sans-serif`;
+        ctx.fillStyle = color;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(str, r.x + r.w * 0.31, drawY);
+        ctx.restore();
+        if (layers.box) drawRowBox(ctx, r);
+        continue;
+      }
+
+      const nxt = rows[i + 1];
+      if (nxt && nxt.kind === 'text' && nxt.align === 0 && nxt.y === r.y && nxt.h === r.h && isUnitText(nxt.text)) {
+        skip[i + 1] = true;
+        const uColor = (m === 's' && nxt.colS) ? nxt.colS : (nxt.colT || '#4A4F57');
+        const uFs = Math.max(10, nxt.fsize || 24);
+        const gap = nxt.padX || 6;
+        ctx.save();
+        ctx.textBaseline = 'alphabetic';
+        ctx.textAlign = 'left';
+        ctx.font = `700 ${fs}px "${font}", "Noto Sans Thai", sans-serif`;
+        const vw = ctx.measureText(str).width;
+        ctx.fillStyle = color;
+        ctx.fillText(str, r.x, drawY);
+        ctx.font = `700 ${uFs}px "${font}", "Noto Sans Thai", sans-serif`;
+        ctx.fillStyle = uColor;
+        ctx.fillText(nxt.text, r.x + vw + gap, drawY);
+        ctx.restore();
+        if (layers.box) drawRowBox(ctx, r);
+        continue;
+      }
+
+      ctx.save();
+      ctx.font = `700 ${fs}px "${font}", "Noto Sans Thai", sans-serif`;
+      ctx.fillStyle = color;
+      ctx.textBaseline = 'alphabetic';
+      let drawX = r.x + r.w / 2;
+      if (r.text === '{bstat}') {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = v.battWarn ? '#EF4444' : color;
+        drawX = r.x + r.w - 8;
+      } else if (r.align === 0) {
+        ctx.textAlign = 'right';
+        drawX = r.x + r.w - (r.padX || 12);
+      } else if (r.align === 2 || r.align === 3) {
+        ctx.textAlign = 'left';
+        drawX = r.x + (r.padX || 0);
+      } else if (r.h <= 30 && r.w >= 200 && themeId === 'bighex') {
+        ctx.textAlign = 'left';
+        drawX = r.x;
+      } else {
+        ctx.textAlign = 'center';
+        drawX = r.x + r.w / 2;
+      }
+      ctx.fillText(str, drawX, drawY, Math.max(20, r.w - 4));
+      ctx.restore();
+      if (layers.box) drawRowBox(ctx, r);
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    async function draw() {
+      const cv = cvRef.current;
+      if (!cv) return;
+      const ctx = cv.getContext('2d');
+      const m = mode;
+
+      let baseUrl = null;
+      let ovlUrl = null;
+      if (screen === 'ride') {
+        baseUrl = `/th/${themeId}/ride_${layers.nb ? 'nb_' : ''}${m}.png`;
+        ovlUrl = `/th/${themeId}/ride_o${m}.png`;
+      } else if (screen === 'stop') {
+        baseUrl = `/th/${themeId}/stop_${layers.nb ? 'nb_' : ''}${m}.png`;
+        ovlUrl = `/th/${themeId}/stop_o${m}.png`;
+      } else if (screen === 'welc') {
+        baseUrl = `/th/${themeId}/welc_t.png`;
+        ovlUrl = `/th/${themeId}/welc_ot.png`;
+      } else if (screen === 'sum') {
+        baseUrl = `/th/${themeId}/sum_t.png`;
+      } else if (screen === 'day') {
+        baseUrl = `/th/${themeId}/day_t.png`;
+      } else if (screen === 'pop') {
+        baseUrl = `/th/${themeId}/ride_${m}.png`;
+        ovlUrl = `/th/${themeId}/pop_a.png`;
+      }
+
+      const urls = [baseUrl, ovlUrl];
+      if (themeSpec && screen === 'ride') {
+        for (const r of themeSpec.rows) {
+          if (r.kind === 'gauge') {
+            const p = (m === 's' && r.picS) ? r.picS : r.picT;
+            if (p) urls.push(`/th/${themeId}/${p}`);
+            if (r.picThr) urls.push(`/th/${themeId}/${r.picThr}`);
+          } else if (r.kind === 'anim') {
+            const p = (m === 's' && r.picS) ? r.picS : r.picT;
+            if (p) urls.push(`/th/${themeId}/${p}`);
+          }
+        }
+      }
+
+      await Promise.all(urls.filter(Boolean).map(loadImg));
+      if (cancelled) return;
+
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#04070c';
+      ctx.fillRect(0, 0, W, H);
+
+      if (userBg) {
+        const s = Math.max(W / userBg.width, H / userBg.height);
+        ctx.drawImage(userBg, (W - userBg.width * s) / 2, (H - userBg.height * s) / 2, userBg.width * s, userBg.height * s);
+      }
+
+      const cache = imgCacheRef.current;
+      const bIm = cache[baseUrl];
+      const oIm = cache[ovlUrl];
+      if (layers.base && bIm) ctx.drawImage(bIm, 0, 0, W, H);
+
+      let drawnOvl = false;
+      if (themeSpec && screen === 'ride') {
+        for (const r of themeSpec.rows) {
+          if (r.kind === 'anim' && layers.anim) {
+            const p = (m === 's' && r.picS) ? r.picS : r.picT;
+            const im = cache[`/th/${themeId}/${p}`];
+            if (im) {
+              ctx.save();
+              ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+              ctx.rotate(animAngle * (r.a ? -0.35 : 0.25));
+              ctx.drawImage(im, -r.w / 2, -r.h / 2, r.w, r.h);
+              ctx.restore();
+            }
+            if (layers.box) drawRowBox(ctx, r);
+          } else if (r.kind === 'overlay') {
+            if (layers.ovl && oIm) { ctx.drawImage(oIm, 0, 0, W, H); drawnOvl = true; }
+          } else if (r.kind === 'gauge' && layers.gauge) {
+            let pct = 0;
+            if (r.g === 0) pct = rawState.rpm / 10000;
+            else if (r.g === 1) pct = rawState.bar / 6;
+            else if (r.g === 5) pct = (rawState.cool - 40) / 80;
+            else if (r.g === 6) pct = rawState.spd / 160;
+            const gp = (m === 's' && r.picS) ? r.picS : r.picT;
+            drawGaugeWithWasm(
+              ctx,
+              cache[`/th/${themeId}/${gp}`],
+              r.picThr ? cache[`/th/${themeId}/${r.picThr}`] : null,
+              r,
+              pct,
+              `${themeId}/${gp}`
+            );
+            if (layers.box) drawRowBox(ctx, r);
+          } else if (r.kind === 'op_4' && layers.text) {
+            const isLeft = r.b1 === 0;
+            const lit = blinkOn && ((isLeft && turnSignal === 'l') || (!isLeft && turnSignal === 'r'));
+            ctx.save();
+            ctx.fillStyle = lit ? '#22c55e' : 'rgba(180,205,235,0.28)';
+            const { x: ax, y: ay, w: aw, h: ah } = r;
+            const my = ay + ah / 2;
+            ctx.beginPath();
+            if (isLeft) {
+              ctx.moveTo(ax + 6, my); ctx.lineTo(ax + 34, ay + 6); ctx.lineTo(ax + 34, ay + 16);
+              ctx.lineTo(ax + aw - 6, ay + 16); ctx.lineTo(ax + aw - 6, ay + ah - 16);
+              ctx.lineTo(ax + 34, ay + ah - 16); ctx.lineTo(ax + 34, ay + ah - 6);
+            } else {
+              ctx.moveTo(ax + aw - 6, my); ctx.lineTo(ax + aw - 34, ay + 6); ctx.lineTo(ax + aw - 34, ay + 16);
+              ctx.lineTo(ax + 6, ay + 16); ctx.lineTo(ax + 6, ay + ah - 16);
+              ctx.lineTo(ax + aw - 34, ay + ah - 16); ctx.lineTo(ax + aw - 34, ay + ah - 6);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+        if (layers.text) drawExactTextRows(ctx, themeSpec.rows, telemetry, m);
+      }
+
+      if (!drawnOvl && layers.ovl && oIm) ctx.drawImage(oIm, 0, 0, W, H);
+
+      if (screen === 'welc' && layers.text) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fff';
+        ctx.font = `700 56px "${font}", "Noto Sans Thai", sans-serif`;
+        ctx.fillText(telemetry.name, 640, 320);
+        ctx.font = `600 28px "${font}", "Noto Sans Thai", sans-serif`;
+        ctx.fillStyle = '#ffd21f';
+        ctx.fillText(telemetry.tag, 640, 370);
+        ctx.restore();
+      } else if (screen === 'pop' && layers.text) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffd21f';
+        ctx.font = `700 44px "${font}", "Noto Sans Thai", sans-serif`;
+        ctx.fillText(telemetry.battWarn ? 'CHECK CHARGING' : 'SYSTEM CHECK', 640, 320);
+        ctx.font = `600 30px "${font}", "Noto Sans Thai", sans-serif`;
+        ctx.fillStyle = '#fff';
+        ctx.fillText(`${telemetry.batt} V · ${telemetry.cool} °C · ${telemetry.range} km`, 640, 375);
+        ctx.restore();
+      }
+      // Simulated Turn-Signal Rear Camera Overlay (matches Zontes 368G rearcam: full / frame)
+      if (camEnabled && turnSignal !== 'off' && screen === 'ride') {
+        const isFull = camView === 'full';
+        const rx = isFull ? 0 : 280;
+        const ry = isFull ? 0 : 88;
+        const rw = isFull ? W : 720;
+        const rh = isFull ? H : 460;
+        ctx.save();
+        // Rounded clip
+        const rad = isFull ? 0 : 22;
+        ctx.beginPath();
+        ctx.moveTo(rx + rad, ry);
+        ctx.arcTo(rx + rw, ry, rx + rw, ry + rh, rad);
+        ctx.arcTo(rx + rw, ry + rh, rx, ry + rh, rad);
+        ctx.arcTo(rx, ry + rh, rx, ry, rad);
+        ctx.arcTo(rx, ry, rx + rw, ry, rad);
+        ctx.closePath();
+        ctx.save();
+        ctx.clip();
+
+        // Simulated dusk road rear camera feed
+        const sky = ctx.createLinearGradient(rx, ry, rx, ry + rh);
+        sky.addColorStop(0, '#0f223d');
+        sky.addColorStop(0.42, '#1f3b5b');
+        sky.addColorStop(0.43, '#2b323d');
+        sky.addColorStop(1, '#14181f');
+        ctx.fillStyle = sky;
+        ctx.fillRect(rx, ry, rw, rh);
+
+        // Moving road lane lines
+        const hy = ry + rh * 0.43;
+        const cx = rx + rw / 2;
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+        ctx.lineWidth = isFull ? 4 : 3;
+        ctx.beginPath(); ctx.moveTo(cx - rw * 0.04, hy); ctx.lineTo(rx + rw * 0.08, ry + rh); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx + rw * 0.04, hy); ctx.lineTo(rx + rw * 0.92, ry + rh); ctx.stroke();
+        ctx.setLineDash([isFull ? 28 : 18, isFull ? 24 : 16]);
+        ctx.strokeStyle = '#f78c14';
+        ctx.beginPath(); ctx.moveTo(cx, hy); ctx.lineTo(cx, ry + rh); ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Parking / blind-spot guide lines
+        ctx.strokeStyle = 'rgba(0,144,247,0.85)';
+        ctx.lineWidth = isFull ? 4 : 3;
+        ctx.beginPath();
+        ctx.moveTo(rx + rw * 0.22, ry + rh * 0.94);
+        ctx.lineTo(rx + rw * 0.36, ry + rh * 0.62);
+        ctx.lineTo(rx + rw * 0.64, ry + rh * 0.62);
+        ctx.lineTo(rx + rw * 0.78, ry + rh * 0.94);
+        ctx.stroke();
+
+        // Top HUD bar inside camera view
+        ctx.fillStyle = 'rgba(11,37,69,0.78)';
+        ctx.fillRect(rx, ry, rw, 44);
+        ctx.fillStyle = '#0090f7';
+        ctx.beginPath();
+        ctx.arc(rx + 24, ry + 22, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 17px "Noto Sans Thai", sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`REAR CAM · ${isFull ? 'เต็มจอ (full)' : 'กรอบกลางจอ (frame)'}`, rx + 40, ry + 22);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#f78c14';
+        ctx.fillText(`ไฟเลี้ยว${turnSignal === 'l' ? 'ซ้าย ◄' : 'ขวา ►'}`, rx + rw - 18, ry + 22);
+
+        // Speed badge bottom-left of camera
+        ctx.fillStyle = 'rgba(11,37,69,0.82)';
+        ctx.fillRect(rx + 16, ry + rh - 52, 132, 36);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = `700 18px "BarlowCondensed", sans-serif`;
+        ctx.fillText(`${telemetry.spd} KM/H`, rx + 82, ry + rh - 34);
+
+        ctx.restore();
+        if (!isFull) {
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = '#0090f7';
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+    draw();
+    return () => { cancelled = true; };
+  }, [wasm, themeSpec, themeId, mode, screen, font, telemetry, rawState, layers, userBg, animAngle, cvRef, turnSignal, camView, camEnabled, blinkOn]);
+
+  return (
+    <div className="tft-frame">
+      <canvas ref={cvRef} width={W} height={H} />
+    </div>
+  );
+}
