@@ -35,6 +35,7 @@ body {
   color: var(--navy);
   min-height: 100vh;
   line-height: 1.5;
+  overflow-x: hidden;
 }
 
 .app-shell {
@@ -478,15 +479,18 @@ body {
   gap: 20px;
   align-items: start;
 }
+.studio-grid > * { min-width: 0; }
 .card {
   background: var(--white);
   border: 1px solid var(--line);
   border-radius: 22px;
   padding: 18px;
   box-shadow: var(--shadow-md);
+  min-width: 0;
+  max-width: 100%;
 }
 .stage-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
-.screen-pills { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.screen-pills { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
 .screen-pills button {
   min-height: 36px; padding: 5px 13px; border-radius: 999px; font-size: 12px; font-weight: 700;
   background: var(--bg-soft); border: 1px solid var(--line); color: var(--navy); cursor: pointer; white-space: nowrap;
@@ -499,9 +503,12 @@ body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
-.cam-quick-bar .btn { min-height: 38px; font-size: 12px; padding: 6px 8px; }
+.cam-quick-bar .btn { min-height: 38px; font-size: 12px; padding: 6px 8px; white-space: normal; text-align: center; }
 @media (max-width: 760px) {
-  .cam-quick-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cam-quick-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .cam-quick-bar .btn { min-width: 0; font-size: 11.5px; }
+  .page { max-width: 100vw; overflow-x: hidden; }
+  .stage-top { min-width: 0; }
 }
 .tft-frame {
   position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden;
