@@ -821,6 +821,11 @@ function startTelnetServer() {
           else if (/cat\s+\/etc\/zt\/enable/i.test(mainCmd)) out = `${bikeState.enable}\r\n`;
           else if (/cat\s+\/etc\/zt\/bootfail/i.test(mainCmd)) out = '0\r\n';
           else if (/ls\b.*\/etc\/zt/i.test(mainCmd)) out = 'fonts  th  www  theme  zt_start.sh  zt_theme.so  zt_ver.txt\r\n';
+          else {
+            // Generic `... && echo <TOKEN>` (e.g. `mv /tmp/zt_pu.tar.tmp /tmp/zt_pu.tar && sync && echo MV_OK`)
+            const trailingEcho = /&&\s*echo\s+([A-Za-z0-9_.-]+)\s*$/i.exec(mainCmd);
+            if (trailingEcho) out = `${trailingEcho[1]}\r\n`;
+          }
 
           if (echoMarker) out += `${echoMarker}\r\n`;
           console.log(`[TELNET OUT] ${clientIp} -> ${out.length > 160 ? `${out.length} B (...${JSON.stringify(out.slice(-40))})` : JSON.stringify(out)}`);
