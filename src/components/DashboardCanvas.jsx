@@ -237,48 +237,53 @@ export default function DashboardCanvas({
       const ctx = cv.getContext('2d');
       const m = mode;
 
-      const isHostedWeb = typeof window !== 'undefined' && window.location.hostname.endsWith('github.io');
       const fallbackBgUrl = `${ASSET_BASE}p/p_${themeId}_${m}.jpg`;
       const fallbackThumbUrl = `${ASSET_BASE}t/t_${themeId}.jpg`;
+      const thBase = `${ASSET_BASE}th/${themeId}`;
 
       let baseUrl = null;
       let ovlUrl = null;
-      if (!isHostedWeb) {
-        if (screen === 'ride') {
-          baseUrl = `/th/${themeId}/ride_${layers.nb ? 'nb_' : ''}${m}.png`;
-          ovlUrl = `/th/${themeId}/ride_o${m}.png`;
-        } else if (screen === 'stop') {
-          baseUrl = `/th/${themeId}/stop_${layers.nb ? 'nb_' : ''}${m}.png`;
-          ovlUrl = `/th/${themeId}/stop_o${m}.png`;
-        } else if (screen === 'welc') {
-          baseUrl = `/th/${themeId}/welc_t.png`;
-          ovlUrl = `/th/${themeId}/welc_ot.png`;
-        } else if (screen === 'sum') {
-          baseUrl = `/th/${themeId}/sum_t.png`;
-        } else if (screen === 'day') {
-          baseUrl = `/th/${themeId}/day_t.png`;
-        } else if (screen === 'pop') {
-          baseUrl = `/th/${themeId}/ride_${m}.png`;
-          ovlUrl = `/th/${themeId}/pop_a.png`;
-        }
+      if (screen === 'ride') {
+        baseUrl = `${thBase}/ride_${layers.nb ? 'nb_' : ''}${m}.png`;
+        ovlUrl = `${thBase}/ride_o${m}.png`;
+      } else if (screen === 'stop') {
+        baseUrl = `${thBase}/stop_${layers.nb ? 'nb_' : ''}${m}.png`;
+        ovlUrl = `${thBase}/stop_o${m}.png`;
+      } else if (screen === 'welc') {
+        baseUrl = `${thBase}/welc_t.png`;
+        ovlUrl = `${thBase}/welc_ot.png`;
+      } else if (screen === 'sum') {
+        baseUrl = `${thBase}/sum_t.png`;
+      } else if (screen === 'day') {
+        baseUrl = `${thBase}/day_t.png`;
+      } else if (screen === 'pop') {
+        baseUrl = `${thBase}/ride_${m}.png`;
+        ovlUrl = `${thBase}/pop_a.png`;
       }
 
-      const urls = [baseUrl, ovlUrl, fallbackBgUrl, fallbackThumbUrl];
-      if (!isHostedWeb && themeSpec && screen === 'ride') {
+      const urls = [baseUrl, ovlUrl];
+      if (themeSpec && screen === 'ride') {
         for (const r of themeSpec.rows) {
           if (r.kind === 'gauge') {
             const p = (m === 's' && r.picS) ? r.picS : r.picT;
-            if (p) urls.push(`/th/${themeId}/${p}`);
-            if (r.picThr) urls.push(`/th/${themeId}/${r.picThr}`);
+            if (p) urls.push(`${thBase}/${p}`);
+            if (r.picThr) urls.push(`${thBase}/${r.picThr}`);
           } else if (r.kind === 'anim') {
             const p = (m === 's' && r.picS) ? r.picS : r.picT;
-            if (p) urls.push(`/th/${themeId}/${p}`);
+            if (p) urls.push(`${thBase}/${p}`);
           }
         }
       }
 
       await Promise.all(urls.filter(Boolean).map(loadImg));
       if (cancelled) return;
+
+      const cache = imgCacheRef.current;
+      const usingFullLayers = Boolean(baseUrl && cache[baseUrl]);
+      if (!usingFullLayers) {
+        await Promise.all([loadImg(fallbackBgUrl), loadImg(fallbackThumbUrl)]);
+        if (cancelled) return;
+      }
 
       ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = '#04070c';
@@ -289,8 +294,6 @@ export default function DashboardCanvas({
         ctx.drawImage(userBg, (W - userBg.width * s) / 2, (H - userBg.height * s) / 2, userBg.width * s, userBg.height * s);
       }
 
-      const cache = imgCacheRef.current;
-      const usingFullLayers = Boolean(baseUrl && cache[baseUrl]);
       const bIm = usingFullLayers ? cache[baseUrl] : (cache[fallbackBgUrl] || cache[fallbackThumbUrl]);
       const oIm = usingFullLayers && ovlUrl ? cache[ovlUrl] : null;
       if (layers.base && bIm) ctx.drawImage(bIm, 0, 0, W, H);
@@ -300,7 +303,7 @@ export default function DashboardCanvas({
         for (const r of themeSpec.rows) {
           if (r.kind === 'anim' && layers.anim) {
             const p = (m === 's' && r.picS) ? r.picS : r.picT;
-            const im = cache[`/th/${themeId}/${p}`];
+            const im = cache[`${thBase}/${p}`];
             if (im) {
               ctx.save();
               ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
@@ -320,8 +323,8 @@ export default function DashboardCanvas({
             const gp = (m === 's' && r.picS) ? r.picS : r.picT;
             drawGaugeWithWasm(
               ctx,
-              cache[`/th/${themeId}/${gp}`],
-              r.picThr ? cache[`/th/${themeId}/${r.picThr}`] : null,
+              cache[`${thBase}/${gp}`],
+              r.picThr ? cache[`${thBase}/${r.picThr}`] : null,
               r,
               pct,
               `${themeId}/${gp}`
