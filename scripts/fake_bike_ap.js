@@ -504,13 +504,35 @@ function startTelnetServer() {
             bodyPreview: rawLine.slice(0, 600),
             savedFiles: [],
           });
-          if (/^uname/i.test(line)) sock.write('Linux ZT-368G 4.9.118 armv7l GNU/Linux\r\n# ');
-          else if (/^pwd$/i.test(line)) sock.write('/root\r\n# ');
-          else if (/^id$/i.test(line)) sock.write('uid=0(root) gid=0(root)\r\n# ');
-          else if (/^df\b/i.test(line)) sock.write('/dev/mmcblk0p5  262144  119344  142800  46%  /etc/zt\r\n# ');
-          else if (/^cat \/etc\/zt\/theme$/i.test(line)) sock.write(`${bikeState.theme}\r\n# `);
-          else if (/^exit$/i.test(line)) { sock.write('bye\r\n'); sock.end(); }
-          else sock.write('# ');
+          if (/^exit$/i.test(line)) { sock.write('bye\r\n'); sock.end(); continue; }
+
+          // Extract trailing `; echo ...` or `&& echo ...` marker (e.g. `echo ZT_D""ONE_791952`)
+          let mainCmd = line;
+          let echoMarker = '';
+          const echoMatch = /(?:;|&&)\s*echo\s+(.+?)\s*$/i.exec(line);
+          if (echoMatch) {
+            mainCmd = line.slice(0, echoMatch.index).trim();
+            echoMarker = echoMatch[1].replace(/""|''/g, '').replace(/^["']|["']$/g, '');
+          } else if (/^echo\s+(.+)$/i.test(line)) {
+            mainCmd = '';
+            echoMarker = line.replace(/^echo\s+/i, '').replace(/""|''/g, '').replace(/^["']|["']$/g, '');
+          }
+
+          let out = '';
+          if (/zt_ver\.txt/i.test(mainCmd)) out = `${bikeState.ver || '78'}\r\n`;
+          else if (/^uname\b/i.test(mainCmd)) out = 'Linux ZT-368G 4.9.118 armv7l GNU/Linux\r\n';
+          else if (/^pwd$/i.test(mainCmd)) out = '/root\r\n';
+          else if (/^id$/i.test(mainCmd)) out = 'uid=0(root) gid=0(root)\r\n';
+          else if (/\bdf\b/i.test(mainCmd)) out = 'Filesystem           1K-blocks      Used Available Use% Mounted on\r\n/dev/mmcblk0p5          262144    119344    142800  46% /etc/zt\r\n';
+          else if (/\bfree\b/i.test(mainCmd)) out = 'Mem:        1024000      412000      612000        1024       48000\r\n';
+          else if (/pidof\s+Launcher/i.test(mainCmd)) out = '1234\r\n';
+          else if (/cat\s+\/etc\/zt\/theme/i.test(mainCmd)) out = `${bikeState.theme}\r\n`;
+          else if (/cat\s+\/etc\/zt\/enable/i.test(mainCmd)) out = `${bikeState.enable}\r\n`;
+          else if (/cat\s+\/etc\/zt\/bootfail/i.test(mainCmd)) out = '0\r\n';
+          else if (/ls\b.*\/etc\/zt/i.test(mainCmd)) out = 'fonts  th  www  theme  zt_start.sh  zt_theme.so  zt_ver.txt\r\n';
+
+          if (echoMarker) out += `${echoMarker}\r\n`;
+          sock.write(`${out}# `);
         }
       });
 
