@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 
 const W = 1280;
 const H = 720;
+const ASSET_BASE = import.meta.env.BASE_URL || '/';
 
 function isUnitText(t) {
   return t === 'km' || t === 'km/L' || t === 'L' || t === 'V' || t === 'h' || t === 'psi' || t === '°C' || t === 'KM/H';
@@ -233,28 +234,34 @@ export default function DashboardCanvas({
       const ctx = cv.getContext('2d');
       const m = mode;
 
+      const isHostedWeb = typeof window !== 'undefined' && window.location.hostname.endsWith('github.io');
+      const fallbackBgUrl = `${ASSET_BASE}p/p_${themeId}_${m}.jpg`;
+      const fallbackThumbUrl = `${ASSET_BASE}t/t_${themeId}.jpg`;
+
       let baseUrl = null;
       let ovlUrl = null;
-      if (screen === 'ride') {
-        baseUrl = `/th/${themeId}/ride_${layers.nb ? 'nb_' : ''}${m}.png`;
-        ovlUrl = `/th/${themeId}/ride_o${m}.png`;
-      } else if (screen === 'stop') {
-        baseUrl = `/th/${themeId}/stop_${layers.nb ? 'nb_' : ''}${m}.png`;
-        ovlUrl = `/th/${themeId}/stop_o${m}.png`;
-      } else if (screen === 'welc') {
-        baseUrl = `/th/${themeId}/welc_t.png`;
-        ovlUrl = `/th/${themeId}/welc_ot.png`;
-      } else if (screen === 'sum') {
-        baseUrl = `/th/${themeId}/sum_t.png`;
-      } else if (screen === 'day') {
-        baseUrl = `/th/${themeId}/day_t.png`;
-      } else if (screen === 'pop') {
-        baseUrl = `/th/${themeId}/ride_${m}.png`;
-        ovlUrl = `/th/${themeId}/pop_a.png`;
+      if (!isHostedWeb) {
+        if (screen === 'ride') {
+          baseUrl = `/th/${themeId}/ride_${layers.nb ? 'nb_' : ''}${m}.png`;
+          ovlUrl = `/th/${themeId}/ride_o${m}.png`;
+        } else if (screen === 'stop') {
+          baseUrl = `/th/${themeId}/stop_${layers.nb ? 'nb_' : ''}${m}.png`;
+          ovlUrl = `/th/${themeId}/stop_o${m}.png`;
+        } else if (screen === 'welc') {
+          baseUrl = `/th/${themeId}/welc_t.png`;
+          ovlUrl = `/th/${themeId}/welc_ot.png`;
+        } else if (screen === 'sum') {
+          baseUrl = `/th/${themeId}/sum_t.png`;
+        } else if (screen === 'day') {
+          baseUrl = `/th/${themeId}/day_t.png`;
+        } else if (screen === 'pop') {
+          baseUrl = `/th/${themeId}/ride_${m}.png`;
+          ovlUrl = `/th/${themeId}/pop_a.png`;
+        }
       }
 
-      const urls = [baseUrl, ovlUrl];
-      if (themeSpec && screen === 'ride') {
+      const urls = [baseUrl, ovlUrl, fallbackBgUrl, fallbackThumbUrl];
+      if (!isHostedWeb && themeSpec && screen === 'ride') {
         for (const r of themeSpec.rows) {
           if (r.kind === 'gauge') {
             const p = (m === 's' && r.picS) ? r.picS : r.picT;
@@ -280,8 +287,8 @@ export default function DashboardCanvas({
       }
 
       const cache = imgCacheRef.current;
-      const bIm = cache[baseUrl];
-      const oIm = cache[ovlUrl];
+      const bIm = (baseUrl && cache[baseUrl]) || cache[fallbackBgUrl] || cache[fallbackThumbUrl];
+      const oIm = ovlUrl ? cache[ovlUrl] : null;
       if (layers.base && bIm) ctx.drawImage(bIm, 0, 0, W, H);
 
       let drawnOvl = false;
