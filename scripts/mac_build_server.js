@@ -8,10 +8,9 @@
  *   GET  /status   -> { ok, host, xcode, stage }
  *   POST /release  -> { version: "v1.4.1", notes: "...", target: "all"|"ipa"|"ota" }
  */
-'use strict';
-const http = require('http');
-const os = require('os');
-const { exec } = require('child_process');
+import http from 'http';
+import os from 'os';
+import { exec } from 'child_process';
 
 const PORT = Number(process.env.PORT || 9090);
 let currentStage = 'idle';

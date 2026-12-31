@@ -8,11 +8,10 @@
  *   node scripts/mac_heartbeat.js          # sends once
  *   node scripts/mac_heartbeat.js --loop   # sends every 60 seconds
  */
-'use strict';
-const os = require('os');
-const fs = require('fs');
-const path = require('path');
-const { execSync } = require('child_process');
+import os from 'os';
+import fs from 'fs';
+import path from 'path';
+import { execSync } from 'child_process';
 
 const REPO = 'KeeXLab-TH/Initial-Zontes-SMART';
 const TAG = 'runner-status';
