@@ -7,8 +7,23 @@ const ASSET_BASE =
     ? '/Initial-Zontes-SMART/'
     : '/';
 
+const FONT_FAMILIES = {
+  BarlowCondensed: '"Barlow Condensed", "BarlowCondensed", "Noto Sans Thai", sans-serif',
+  ChakraPetch: '"Chakra Petch", "ChakraPetch", "Noto Sans Thai", sans-serif',
+  Rajdhani: '"Rajdhani", "Noto Sans Thai", sans-serif',
+  Barlow: '"Barlow", "Noto Sans Thai", sans-serif',
+  Exo2: '"Exo 2", "Exo2", "Noto Sans Thai", sans-serif',
+  BebasNeue: '"Bebas Neue", "BebasNeue", "Noto Sans Thai", sans-serif',
+  Kanit: '"Kanit", "Noto Sans Thai", sans-serif',
+  IBMPlexSansThai: '"IBM Plex Sans Thai", "IBMPlexSansThai", "Noto Sans Thai", sans-serif',
+};
+
+function cssFont(fontId) {
+  return FONT_FAMILIES[fontId] || `"${fontId}", "Noto Sans Thai", sans-serif`;
+}
+
 function isUnitText(t) {
-  return t === 'km' || t === 'km/L' || t === 'L' || t === 'V' || t === 'h' || t === 'psi' || t === '°C' || t === 'KM/H';
+  return t === 'km' || t === 'KM' || t === 'km/L' || t === 'KM/L' || t === 'L' || t === 'V' || t === 'h' || t === 'psi' || t === 'PSI' || t === '°C' || t === 'KM/H' || t === 'km/h' || t === 'RPM' || t === 'rpm';
 }
 
 function resolveTemplate(tpl, v) {
@@ -145,16 +160,17 @@ export default function DashboardCanvas({
   }
 
   function drawExactTextRows(ctx, rows, v, m) {
+    const ff = cssFont(font);
     const skip = {};
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (r.kind !== 'text' || !r.text || skip[i]) continue;
 
-      if (r.text.indexOf('LIMIT ') === 0) {
+      if (r.text.indexOf('LIMIT ') === 0 && themeId === 'bighex') {
         ctx.save();
         const limStr = layers.limit ? `LIMIT ${v.lim}` : 'LIMIT --';
         const fs = Math.max(12, Math.min(r.fsize || 28, Math.round(r.h * 0.56)));
-        ctx.font = `700 ${fs}px "${font}", "Noto Sans Thai", sans-serif`;
+        ctx.font = `700 ${fs}px ${ff}`;
         ctx.fillStyle = (m === 's' && r.colS) ? r.colS : (r.colT || '#FFD21F');
         ctx.textAlign = 'center';
         ctx.textBaseline = 'alphabetic';
@@ -169,9 +185,10 @@ export default function DashboardCanvas({
       const drawY = (r.baseY && r.baseY > r.y && r.baseY < r.y + r.h + 40) ? r.baseY : (r.y + r.h * 0.78);
       const str = resolveTemplate(r.text, v);
 
+      // Top status bar in bighex / bigdial / bigtower (full-width y=0, w=1280)
       if (r.y === 0 && r.w === 1280) {
         ctx.save();
-        ctx.font = `700 ${fs}px "${font}", "Noto Sans Thai", sans-serif`;
+        ctx.font = `700 ${fs}px ${ff}`;
         ctx.fillStyle = color;
         ctx.textBaseline = 'alphabetic';
         if (r.text.indexOf('{amb}') >= 0) {
@@ -189,9 +206,10 @@ export default function DashboardCanvas({
         continue;
       }
 
-      if (r.text === '{MODE}') {
+      // bighex shared TOUR / LIMIT pill
+      if (r.text === '{MODE}' && themeId === 'bighex') {
         ctx.save();
-        ctx.font = `700 ${fs}px "${font}", "Noto Sans Thai", sans-serif`;
+        ctx.font = `700 ${fs}px ${ff}`;
         ctx.fillStyle = color;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'alphabetic';
@@ -201,40 +219,77 @@ export default function DashboardCanvas({
         continue;
       }
 
-      const nxt = rows[i + 1];
-      if (nxt && nxt.kind === 'text' && nxt.align === 0 && nxt.y === r.y && nxt.h === r.h && isUnitText(nxt.text)) {
-        skip[i + 1] = true;
-        const uColor = (m === 's' && nxt.colS) ? nxt.colS : (nxt.colT || '#4A4F57');
-        const uFs = Math.max(10, nxt.fsize || 24);
-        const gap = nxt.padX || 6;
+      // Inline chained runs: al=2 (left) or al=3 (centered) followed by one or more al=0 on same y & h
+      const baseAlign = r.align & 3;
+      if ((baseAlign === 2 || baseAlign === 3) && rows[i + 1] && rows[i + 1].kind === 'text' && rows[i + 1].align === 0 && rows[i + 1].y === r.y && rows[i + 1].h === r.h) {
+        const parts = [{ row: r, text: str, fs, color, gap: 0 }];
+        let k = i + 1;
+        while (k < rows.length && rows[k].kind === 'text' && rows[k].align === 0 && rows[k].y === r.y && rows[k].h === r.h) {
+          skip[k] = true;
+          const nr = rows[k];
+          parts.push({
+            row: nr,
+            text: resolveTemplate(nr.text, v),
+            fs: Math.max(10, nr.fsize || 20),
+            color: (m === 's' && nr.colS) ? nr.colS : (nr.colT || '#A0AAB8'),
+            gap: nr.padX || 6,
+          });
+          k += 1;
+        }
         ctx.save();
         ctx.textBaseline = 'alphabetic';
         ctx.textAlign = 'left';
-        ctx.font = `700 ${fs}px "${font}", "Noto Sans Thai", sans-serif`;
-        const vw = ctx.measureText(str).width;
-        ctx.fillStyle = color;
-        ctx.fillText(str, r.x, drawY);
-        ctx.font = `700 ${uFs}px "${font}", "Noto Sans Thai", sans-serif`;
-        ctx.fillStyle = uColor;
-        ctx.fillText(nxt.text, r.x + vw + gap, drawY);
+        let totalW = 0;
+        for (const p of parts) {
+          ctx.font = `700 ${p.fs}px ${ff}`;
+          p.w = ctx.measureText(p.text).width;
+          totalW += p.w + p.gap;
+        }
+        const scale = totalW > r.w - 4 ? (r.w - 4) / totalW : 1;
+        let cx = baseAlign === 3 ? r.x + (r.w - totalW * scale) / 2 : r.x + (r.padX || 0);
+        // For dash* themes where al=2 + al=0 is centered inside card box (e.g. FUEL, VOLTAGE, ECONOMICAL)
+        if (baseAlign === 2 && themeId !== 'bighex' && themeId !== 'bigdial' && themeId !== 'bigtower') {
+          cx = r.x + Math.max(0, (r.w - totalW * scale) / 2);
+        }
+        for (const p of parts) {
+          cx += p.gap * scale;
+          const pY = (p.row.baseY && p.row.baseY > p.row.y && p.row.baseY < p.row.y + p.row.h + 40) ? p.row.baseY : drawY;
+          ctx.font = `700 ${Math.max(10, Math.round(p.fs * scale))}px ${ff}`;
+          ctx.fillStyle = p.color;
+          ctx.fillText(p.text, cx, pY);
+          cx += p.w * scale;
+        }
         ctx.restore();
         if (layers.box) drawRowBox(ctx, r);
         continue;
       }
 
+      // Check if this al=1 row is part of a same-(y,w) multi-segment row (e.g. dashgreen / showneon where r.x is exact left)
+      const prevRow = i > 0 ? rows[i - 1] : null;
+      const nextRow = i + 1 < rows.length ? rows[i + 1] : null;
+      const sharedLineWithNeighbor =
+        baseAlign === 1 &&
+        ((prevRow && prevRow.kind === 'text' && prevRow.y === r.y && prevRow.w === r.w && prevRow.x !== r.x) ||
+         (nextRow && nextRow.kind === 'text' && nextRow.y === r.y && nextRow.w === r.w && nextRow.x !== r.x));
+
       ctx.save();
-      ctx.font = `700 ${fs}px "${font}", "Noto Sans Thai", sans-serif`;
+      ctx.font = `700 ${fs}px ${ff}`;
       ctx.fillStyle = color;
       ctx.textBaseline = 'alphabetic';
       let drawX = r.x + r.w / 2;
+      let maxW = Math.max(20, r.w - 4);
       if (r.text === '{bstat}') {
         ctx.textAlign = 'right';
         ctx.fillStyle = v.battWarn ? '#EF4444' : color;
         drawX = r.x + r.w - 8;
-      } else if (r.align === 0) {
+      } else if (sharedLineWithNeighbor) {
+        ctx.textAlign = 'left';
+        drawX = r.x;
+        maxW = nextRow && nextRow.y === r.y && nextRow.x > r.x ? Math.max(20, nextRow.x - r.x - 2) : Math.max(20, r.w);
+      } else if (baseAlign === 0) {
         ctx.textAlign = 'right';
         drawX = r.x + r.w - (r.padX || 12);
-      } else if (r.align === 2 || r.align === 3) {
+      } else if (baseAlign === 2 || baseAlign === 3) {
         ctx.textAlign = 'left';
         drawX = r.x + (r.padX || 0);
       } else if (r.h <= 30 && r.w >= 200 && themeId === 'bighex') {
@@ -244,7 +299,7 @@ export default function DashboardCanvas({
         ctx.textAlign = 'center';
         drawX = r.x + r.w / 2;
       }
-      ctx.fillText(str, drawX, drawY, Math.max(20, r.w - 4));
+      ctx.fillText(str, drawX, drawY, maxW);
       ctx.restore();
       if (layers.box) drawRowBox(ctx, r);
     }
