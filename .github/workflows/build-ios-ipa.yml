@@ -43,7 +43,8 @@ jobs:
 
       - name: Initialize & sync Capacitor iOS project
         run: |
-          npx cap add ios
+          # cap add ios runs pod install automatically before we can patch Podfile, so allow it to finish creating ios/
+          npx cap add ios || true
           echo "=== Podfile BEFORE ==="
           cat ios/App/Podfile
           # Raise iOS deployment target to 14.0 (required by @capgo/capacitor-updater >= 13.4)
