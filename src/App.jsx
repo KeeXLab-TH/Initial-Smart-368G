@@ -520,7 +520,7 @@ export default function App() {
       tyf: String(rawState.tyf), tyr: String(rawState.tyr),
       ttf: String(rawState.ttf), ttr: String(rawState.ttr),
       TLAB: 'TRIP A', tlab: 'TRIP A',
-      ECOL: 'km/L', ML: 'L', MODEW: mode === 's' ? 'SPORT' : 'TOUR',
+      ECOL: 'ECONOMY', ML: 'L', MODEW: mode === 's' ? 'SPORT' : 'TOUR',
       odo: String(rawState.odo), odo6: String(rawState.odo).padStart(6, '0'),
       trip: rawState.tripa.toFixed(1),
       tripa: rawState.tripa.toFixed(1),
