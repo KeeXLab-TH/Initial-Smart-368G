@@ -245,7 +245,7 @@ export default function DashboardCanvas({
               text: resolveRowText(nr),
               fs: Math.max(10, nr.fsize || 20),
               color: nColor,
-              gap: nr.padX || 0,
+              gap: (nr.padX || 0) + (themeId === 'bigtower' && nr.text === '{bstat}' ? 10 : 0),
             });
             need -= 1;
           }
