@@ -22,13 +22,58 @@ function cssFont(fontId) {
   return FONT_FAMILIES[fontId] || `"${fontId}", "Noto Sans Thai", sans-serif`;
 }
 
+let fontTablePromise = null;
+const loadedFontFaces = new Map();
+
+function loadFontTable() {
+  if (!fontTablePromise) {
+    fontTablePromise = fetch(`${ASSET_BASE}font_table.json`, { cache: 'force-cache' })
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => []);
+  }
+  return fontTablePromise;
+}
+
+function ensureBikeFont(fontFileBase) {
+  if (!fontFileBase || typeof FontFace === 'undefined') return Promise.resolve();
+  if (loadedFontFaces.has(fontFileBase)) return loadedFontFaces.get(fontFileBase);
+  const fam = `ZTF_${fontFileBase}`;
+  const ff = new FontFace(fam, `url(${ASSET_BASE}fonts/${fontFileBase}.ttf)`);
+  const p = ff.load()
+    .then((loaded) => {
+      document.fonts.add(loaded);
+      return fam;
+    })
+    .catch(() => null);
+  loadedFontFaces.set(fontFileBase, p);
+  return p;
+}
+
+function rowFontSpec(r, fontOverride, fontTable) {
+  const fs = Math.max(10, r.fsize || 24);
+  if (fontOverride && fontOverride !== 'auto') {
+    return `700 ${fs}px ${cssFont(fontOverride)}`;
+  }
+  const idx = typeof r.fidx === 'number' ? (r.fidx & 0xff) : -1;
+  const name = fontTable && idx >= 0 && idx < fontTable.length ? fontTable[idx] : '';
+  if (name) {
+    return `400 ${fs}px "ZTF_${name}", "BarlowCondensed", "Noto Sans Thai", sans-serif`;
+  }
+  return `700 ${fs}px "BarlowCondensed", "Noto Sans Thai", sans-serif`;
+}
+
 function isUnitText(t) {
   return t === 'km' || t === 'KM' || t === 'km/L' || t === 'KM/L' || t === 'L' || t === 'V' || t === 'h' || t === 'psi' || t === 'PSI' || t === '°C' || t === 'KM/H' || t === 'km/h' || t === 'RPM' || t === 'rpm';
 }
 
-function resolveTemplate(tpl, v) {
+function resolveTemplate(tpl, v, swapAlt = false) {
   if (!tpl) return '';
-  return tpl.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (v[k] !== undefined ? v[k] : `{${k}}`));
+  let s = tpl;
+  if (s.includes('\u0001')) {
+    const parts = s.split('\u0001');
+    s = swapAlt && parts.length > 1 ? parts[1] : parts[0];
+  }
+  return s.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (v[k] !== undefined ? v[k] : `{${k}}`));
 }
 
 export default function DashboardCanvas({
@@ -159,81 +204,48 @@ export default function DashboardCanvas({
     ctx.restore();
   }
 
-  function drawExactTextRows(ctx, rows, v, m) {
-    const ff = cssFont(font);
+  function drawExactTextRows(ctx, rows, v, m, fontTable) {
     const skip = {};
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (r.kind !== 'text' || !r.text || skip[i]) continue;
 
-      if (r.text.indexOf('LIMIT ') === 0 && themeId === 'bighex') {
-        ctx.save();
-        const limStr = layers.limit ? `LIMIT ${v.lim}` : 'LIMIT --';
-        const fs = Math.max(12, Math.min(r.fsize || 28, Math.round(r.h * 0.56)));
-        ctx.font = `700 ${fs}px ${ff}`;
-        ctx.fillStyle = (m === 's' && r.colS) ? r.colS : (r.colT || '#FFD21F');
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'alphabetic';
-        ctx.fillText(limStr, r.x + r.w * 0.69, r.baseY || (r.y + r.h * 0.78), Math.max(40, r.w * 0.44));
-        ctx.restore();
-        if (layers.box) drawRowBox(ctx, r);
-        continue;
-      }
-
-      const color = (m === 's' && r.colS) ? r.colS : (r.colT || '#FFFFFF');
+      const alLo = (r.align || 0) & 0xff;
+      const b3 = typeof r.b3 === 'number' ? r.b3 : 1; // 0=left, 1=center, 2=right
+      const color =
+        r.text === '{bstat}' && v.battWarn
+          ? '#EF4444'
+          : (m === 's' && r.colS) ? r.colS : (r.colT || '#FFFFFF');
       const fs = Math.max(10, r.fsize || 24);
       const drawY = (r.baseY && r.baseY > r.y && r.baseY < r.y + r.h + 40) ? r.baseY : (r.y + r.h * 0.78);
-      const str = resolveTemplate(r.text, v);
+      const resolveRowText = (row) => {
+        if (row.text === 'LIMIT {lim}' && !layers.limit) return 'LIMIT --';
+        return resolveTemplate(row.text, v, false);
+      };
+      const str = resolveRowText(r);
 
-      // Top status bar in bighex / bigdial / bigtower (full-width y=0, w=1280)
-      if (r.y === 0 && r.w === 1280) {
-        ctx.save();
-        ctx.font = `700 ${fs}px ${ff}`;
-        ctx.fillStyle = color;
-        ctx.textBaseline = 'alphabetic';
-        if (r.text.indexOf('{amb}') >= 0) {
-          ctx.textAlign = 'right';
-          ctx.fillText(str, 540, drawY);
-        } else if (r.text.indexOf('{batt}') >= 0) {
-          ctx.textAlign = 'left';
-          ctx.fillText(str, 756, drawY);
-        } else {
-          ctx.textAlign = 'center';
-          ctx.fillText(str, 640, drawY);
-        }
-        ctx.restore();
-        if (layers.box) drawRowBox(ctx, r);
-        continue;
-      }
-
-      // bighex shared TOUR / LIMIT pill
-      if (r.text === '{MODE}' && themeId === 'bighex') {
-        ctx.save();
-        ctx.font = `700 ${fs}px ${ff}`;
-        ctx.fillStyle = color;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'alphabetic';
-        ctx.fillText(str, r.x + r.w * 0.31, drawY);
-        ctx.restore();
-        if (layers.box) drawRowBox(ctx, r);
-        continue;
-      }
-
-      // Inline chained runs: al=2 (left) or al=3 (centered) followed by one or more al=0 on same y & h
-      const baseAlign = r.align & 3;
-      if ((baseAlign === 2 || baseAlign === 3) && rows[i + 1] && rows[i + 1].kind === 'text' && rows[i + 1].align === 0 && rows[i + 1].y === r.y && rows[i + 1].h === r.h) {
+      // Multi-segment inline run: alLo > 1 consumes the next (alLo - 1) text rows with (align & 0xff) === 0
+      if (alLo > 1) {
         const parts = [{ row: r, text: str, fs, color, gap: 0 }];
+        let need = alLo - 1;
         let k = i + 1;
-        while (k < rows.length && rows[k].kind === 'text' && rows[k].align === 0 && rows[k].y === r.y && rows[k].h === r.h) {
-          skip[k] = true;
+        while (need > 0 && k < rows.length) {
           const nr = rows[k];
-          parts.push({
-            row: nr,
-            text: resolveTemplate(nr.text, v),
-            fs: Math.max(10, nr.fsize || 20),
-            color: (m === 's' && nr.colS) ? nr.colS : (nr.colT || '#A0AAB8'),
-            gap: nr.padX || 6,
-          });
+          if (nr.kind === 'text' && ((nr.align || 0) & 0xff) === 0) {
+            skip[k] = true;
+            const nColor =
+              nr.text === '{bstat}' && v.battWarn
+                ? '#EF4444'
+                : (m === 's' && nr.colS) ? nr.colS : (nr.colT || '#A0AAB8');
+            parts.push({
+              row: nr,
+              text: resolveRowText(nr),
+              fs: Math.max(10, nr.fsize || 20),
+              color: nColor,
+              gap: nr.padX || 0,
+            });
+            need -= 1;
+          }
           k += 1;
         }
         ctx.save();
@@ -241,20 +253,24 @@ export default function DashboardCanvas({
         ctx.textAlign = 'left';
         let totalW = 0;
         for (const p of parts) {
-          ctx.font = `700 ${p.fs}px ${ff}`;
+          ctx.font = rowFontSpec(p.row, font, fontTable);
           p.w = ctx.measureText(p.text).width;
           totalW += p.w + p.gap;
         }
-        const scale = totalW > r.w - 4 ? (r.w - 4) / totalW : 1;
-        let cx = baseAlign === 3 ? r.x + (r.w - totalW * scale) / 2 : r.x + (r.padX || 0);
-        // For dash* themes where al=2 + al=0 is centered inside card box (e.g. FUEL, VOLTAGE, ECONOMICAL)
-        if (baseAlign === 2 && themeId !== 'bighex' && themeId !== 'bigdial' && themeId !== 'bigtower') {
-          cx = r.x + Math.max(0, (r.w - totalW * scale) / 2);
+        const availW = Math.max(20, r.w || 1280);
+        const scale = (b3 !== 0 && totalW > availW) ? (availW / totalW) : 1;
+        let cx = r.x;
+        if (b3 === 1) {
+          cx = r.x + (availW - totalW * scale) / 2;
+        } else if (b3 === 2) {
+          cx = r.x + availW - totalW * scale;
+        } else {
+          cx = r.x + (r.padX || 0);
         }
         for (const p of parts) {
           cx += p.gap * scale;
           const pY = (p.row.baseY && p.row.baseY > p.row.y && p.row.baseY < p.row.y + p.row.h + 40) ? p.row.baseY : drawY;
-          ctx.font = `700 ${Math.max(10, Math.round(p.fs * scale))}px ${ff}`;
+          ctx.font = rowFontSpec({ ...p.row, fsize: Math.max(10, Math.round(p.fs * scale)) }, font, fontTable);
           ctx.fillStyle = p.color;
           ctx.fillText(p.text, cx, pY);
           cx += p.w * scale;
@@ -264,42 +280,34 @@ export default function DashboardCanvas({
         continue;
       }
 
-      // Check if this al=1 row is part of a same-(y,w) multi-segment row (e.g. dashgreen / showneon where r.x is exact left)
-      const prevRow = i > 0 ? rows[i - 1] : null;
-      const nextRow = i + 1 < rows.length ? rows[i + 1] : null;
-      const sharedLineWithNeighbor =
-        baseAlign === 1 &&
-        ((prevRow && prevRow.kind === 'text' && prevRow.y === r.y && prevRow.w === r.w && prevRow.x !== r.x) ||
-         (nextRow && nextRow.kind === 'text' && nextRow.y === r.y && nextRow.w === r.w && nextRow.x !== r.x));
-
+      // Single standalone text row: positioned strictly by b3 (0=left at r.x, 1=center in [r.x, r.x+r.w], 2=right at r.x+r.w)
+      const alHi = (r.align || 0) >> 8;
       ctx.save();
-      ctx.font = `700 ${fs}px ${ff}`;
+      ctx.font = rowFontSpec(r, font, fontTable);
       ctx.fillStyle = color;
       ctx.textBaseline = 'alphabetic';
-      let drawX = r.x + r.w / 2;
-      let maxW = Math.max(20, r.w - 4);
-      if (r.text === '{bstat}') {
-        ctx.textAlign = 'right';
-        ctx.fillStyle = v.battWarn ? '#EF4444' : color;
-        drawX = r.x + r.w - 8;
-      } else if (sharedLineWithNeighbor) {
+      let drawX = r.x;
+      if (b3 === 0) {
         ctx.textAlign = 'left';
         drawX = r.x;
-        maxW = nextRow && nextRow.y === r.y && nextRow.x > r.x ? Math.max(20, nextRow.x - r.x - 2) : Math.max(20, r.w);
-      } else if (baseAlign === 0) {
+      } else if (b3 === 2) {
         ctx.textAlign = 'right';
-        drawX = r.x + r.w - (r.padX || 12);
-      } else if (baseAlign === 2 || baseAlign === 3) {
-        ctx.textAlign = 'left';
-        drawX = r.x + (r.padX || 0);
-      } else if (r.h <= 30 && r.w >= 200 && themeId === 'bighex') {
-        ctx.textAlign = 'left';
-        drawX = r.x;
+        drawX = r.x + r.w;
       } else {
         ctx.textAlign = 'center';
         drawX = r.x + r.w / 2;
       }
-      ctx.fillText(str, drawX, drawY, maxW);
+      if (r.b2 === 2 && alHi === 1) {
+        // Outlined sticker-style digits (e.g. Mountain Camp speed: white fill + dark border)
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(4, Math.round(fs * 0.085));
+        ctx.strokeStyle = color;
+        ctx.strokeText(str, drawX, drawY);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(str, drawX, drawY);
+      } else {
+        ctx.fillText(str, drawX, drawY);
+      }
       ctx.restore();
       if (layers.box) drawRowBox(ctx, r);
     }
@@ -339,6 +347,7 @@ export default function DashboardCanvas({
 
       const urls = [baseUrl, ovlUrl];
       if (themeSpec && screen === 'ride') {
+        let needleIdx = 0;
         for (const r of themeSpec.rows) {
           if (r.kind === 'gauge') {
             const p = (m === 's' && r.picS) ? r.picS : r.picT;
@@ -347,11 +356,33 @@ export default function DashboardCanvas({
           } else if (r.kind === 'anim') {
             const p = (m === 's' && r.picS) ? r.picS : r.picT;
             if (p) urls.push(`${thBase}/${p}`);
+          } else if (r.kind === 'op_20') {
+            const nFile = (themeId === 'bluedial' || themeId === 'web02')
+              ? `n${needleIdx}_${m}.png`
+              : 'needle_t.png';
+            urls.push(`${thBase}/${nFile}`);
+            needleIdx += 1;
+          } else if (r.kind === 'op_3') {
+            urls.push(`${thBase}/fuel_t.png`);
           }
         }
       }
 
-      await Promise.all(urls.filter(Boolean).map(loadImg));
+      const fontTable = await loadFontTable();
+      const neededFonts = new Set();
+      if (font === 'auto' && themeSpec && Array.isArray(themeSpec.rows)) {
+        for (const r of themeSpec.rows) {
+          if (r.kind === 'text' && typeof r.fidx === 'number') {
+            const name = fontTable[r.fidx & 0xff];
+            if (name) neededFonts.add(name);
+          }
+        }
+      }
+
+      await Promise.all([
+        ...urls.filter(Boolean).map(loadImg),
+        ...[...neededFonts].map(ensureBikeFont),
+      ]);
       if (cancelled) return;
 
       const cache = imgCacheRef.current;
@@ -376,6 +407,7 @@ export default function DashboardCanvas({
 
       let drawnOvl = false;
       if (usingFullLayers && themeSpec && screen === 'ride') {
+        let needleIdx = 0;
         for (const r of themeSpec.rows) {
           if (r.kind === 'anim' && layers.anim) {
             const p = (m === 's' && r.picS) ? r.picS : r.picT;
@@ -390,6 +422,62 @@ export default function DashboardCanvas({
             if (layers.box) drawRowBox(ctx, r);
           } else if (r.kind === 'overlay') {
             if (layers.ovl && oIm) { ctx.drawImage(oIm, 0, 0, W, H); drawnOvl = true; }
+          } else if (r.kind === 'op_3' && layers.gauge) {
+            const fIm = cache[`${thBase}/fuel_t.png`];
+            const pct = Math.max(0, Math.min(1, rawState.bar / 6));
+            if (fIm && pct > 0.01) {
+              const fillH = r.h * pct;
+              const topY = r.y + r.h - fillH;
+              ctx.save();
+              ctx.beginPath();
+              ctx.rect(r.x, topY, r.w, fillH);
+              ctx.clip();
+              ctx.drawImage(fIm, r.x, r.y, r.w, r.h);
+              ctx.restore();
+            }
+          } else if (r.kind === 'op_20' && layers.gauge) {
+            const nFile = (themeId === 'bluedial' || themeId === 'web02')
+              ? `n${needleIdx}_${m}.png`
+              : 'needle_t.png';
+            needleIdx += 1;
+            const nIm = cache[`${thBase}/${nFile}`];
+            if (nIm) {
+              let deg = 0;
+              if (themeId === 'bluedial') {
+                const pct = Math.max(0, Math.min(1, rawState.rpm / 8000));
+                deg = -180 + pct * 270;
+              } else if (themeId === 'web02') {
+                const maxVal = r.b1 === 6 ? 180 : 9000;
+                const val = r.b1 === 6 ? rawState.spd : rawState.rpm;
+                const pct = Math.max(0, Math.min(1, val / maxVal));
+                deg = -150 + pct * 300;
+              } else if (themeId === 'rounddial') {
+                // Non-linear scale: 0..3 compressed (-180..-145), 3..10 wide (-145..+90)
+                const k = Math.max(0, Math.min(10, rawState.rpm / 1000));
+                const stops = [[0, -180], [3, -145], [5, -85], [7, -10], [10, 90]];
+                deg = 90;
+                for (let s = 0; s < stops.length - 1; s++) {
+                  const [k0, a0] = stops[s];
+                  const [k1, a1] = stops[s + 1];
+                  if (k <= k1) {
+                    deg = a0 + ((k - k0) / (k1 - k0)) * (a1 - a0);
+                    break;
+                  }
+                }
+              } else {
+                const maxVal = r.b1 === 6 ? 160 : 10000;
+                const val = r.b1 === 6 ? rawState.spd : rawState.rpm;
+                const pct = Math.max(0, Math.min(1, val / maxVal));
+                deg = -135 + pct * 270;
+              }
+              const pivX = r.x + r.w / 2;
+              const pivY = 360;
+              ctx.save();
+              ctx.translate(pivX, pivY);
+              ctx.rotate((deg * Math.PI) / 180);
+              ctx.drawImage(nIm, -r.w / 2, r.y - pivY, r.w, r.h);
+              ctx.restore();
+            }
           } else if (r.kind === 'gauge' && layers.gauge) {
             let pct = 0;
             if (r.g === 0) pct = rawState.rpm / 10000;
@@ -428,7 +516,7 @@ export default function DashboardCanvas({
             ctx.restore();
           }
         }
-        if (layers.text) drawExactTextRows(ctx, themeSpec.rows, telemetry, m);
+        if (layers.text) drawExactTextRows(ctx, themeSpec.rows, telemetry, m, fontTable);
       }
 
       if (usingFullLayers && !drawnOvl && layers.ovl && oIm) ctx.drawImage(oIm, 0, 0, W, H);

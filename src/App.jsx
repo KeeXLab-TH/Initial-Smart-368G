@@ -106,7 +106,7 @@ export default function App() {
   const [cat, setCat] = useState('all');
   const [mode, setMode] = useState('t');
   const [screen, setScreen] = useState('ride');
-  const [font, setFont] = useState('BarlowCondensed');
+  const [font, setFont] = useState('auto');
   const [dockTab, setDockTab] = useState('sim');
   const [toast, setToast] = useState(null); // { msg, kind: 'info'|'warn' }
   const [popup, setPopup] = useState(null); // { title, body, kind, confirmText, onConfirm }
@@ -515,8 +515,10 @@ export default function App() {
         TYST: tyWarn ? 'CHECK TYRES' : 'TYRES OK', tyWarn, MODE: mode === 's' ? 'SPORT' : 'TOUR',
       };
     }
+    const spdlz = rawState.spd < 10 ? '00' : rawState.spd < 100 ? '0' : '';
     return {
       ...d,
+      spdlz,
       tyf: String(rawState.tyf), tyr: String(rawState.tyr),
       ttf: String(rawState.ttf), ttr: String(rawState.ttr),
       TLAB: 'TRIP A', tlab: 'TRIP A',
@@ -1191,7 +1193,7 @@ export default function App() {
                     <button key={id} className={screen === id ? 'on' : ''} onClick={() => setScreen(id)}>{label}</button>
                   ))}
                 </div>
-                <div className="stage-meta">{mode === 's' ? 'SPORT' : 'TOUR'} · {font}</div>
+                <div className="stage-meta">{mode === 's' ? 'SPORT' : 'TOUR'} · {font === 'auto' ? 'ฟอนต์แท้ตามธีม' : font}</div>
               </div>
 
               <DashboardCanvas
@@ -1291,6 +1293,7 @@ export default function App() {
                   <div className="sec">
                     <h3>ฟอนต์บนจอรถ</h3>
                     <select value={font} onChange={(e) => setFont(e.target.value)}>
+                      <option value="auto">ตามธีมจริงของรถ (98 ฟอนต์แท้)</option>
                       <option value="BarlowCondensed">BarlowCondensed-700</option>
                       <option value="ChakraPetch">ChakraPetch-700</option>
                       <option value="Rajdhani">Rajdhani-700</option>
