@@ -39,7 +39,27 @@ function timeAgo(iso) {
   return `${Math.floor(diff / 86400)} วันที่แล้ว`;
 }
 
+function parseSemver(tag) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(tag || '').trim());
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function cmpSemver(a, b) {
+  const pa = parseSemver(a) || [0, 0, 0];
+  const pb = parseSemver(b) || [0, 0, 0];
+  return (pa[0] - pb[0]) || (pa[1] - pb[1]) || (pa[2] - pb[2]);
+}
+
+function nextPatchVersion(tag) {
+  const p = parseSemver(tag);
+  if (!p) return 'v1.4.1';
+  return `v${p[0]}.${p[1]}.${p[2] + 1}`;
+}
+
 export default function CompileWorkbench({ onNotify }) {
+  const [releases, setReleases] = useState([]);
+  const [versionAutoHint, setVersionAutoHint] = useState('');
   const [ghToken, setGhToken] = useState(() => {
     try { return localStorage.getItem(GH_TOKEN_KEY) || ''; } catch { return ''; }
   });
@@ -125,6 +145,31 @@ export default function CompileWorkbench({ onNotify }) {
       }
     } catch {}
 
+    // Pull published Releases (only real versions with .ipa) for PC download & safe auto-increment
+    try {
+      const rr = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, {
+        headers: ghHeaders(),
+        cache: 'no-store',
+      });
+      if (rr.ok) {
+        const list = await rr.json();
+        const valid = (Array.isArray(list) ? list : [])
+          .filter((rel) => !rel.prerelease && parseSemver(rel.tag_name) && (rel.assets || []).some((a) => /\.ipa$/i.test(a.name)))
+          .sort((a, b) => cmpSemver(b.tag_name, a.tag_name));
+        setReleases(valid);
+        if (valid.length > 0) {
+          const latestTag = valid[0].tag_name;
+          const suggested = nextPatchVersion(latestTag);
+          setVersion((cur) => {
+            // Auto-bump ONLY when current field is already published or older than latest
+            if (!parseSemver(cur) || cmpSemver(cur, latestTag) <= 0) return suggested;
+            return cur;
+          });
+          setVersionAutoHint(`เวอร์ชันล่าสุดที่ผ่านและมี .ipa: ${latestTag} → ถัดไปแนะนำ ${suggested}`);
+        }
+      }
+    } catch {}
+
     // Runner busy/idle API requires PAT
     if (!ghToken.trim()) {
       setRunners([]);
@@ -177,6 +222,29 @@ export default function CompileWorkbench({ onNotify }) {
       return;
     }
     setVersion(cleanVer);
+    // Guard: prevent overwriting an already-published version that exists with .ipa
+    const alreadyExists = releases.some((rel) => rel.tag_name === cleanVer);
+    if (alreadyExists) {
+      const nextVer = releases.length > 0 ? nextPatchVersion(releases[0].tag_name) : nextPatchVersion(cleanVer);
+      setVersion(nextVer);
+      onNotify?.(`${cleanVer} บิลด์ผ่านมีอยู่ใน Releases แล้ว · เปลี่ยนเป็น ${nextVer} ให้`, 'warn');
+      logLine(`⚠ ${cleanVer} มีไฟล์ .ipa ใน Releases แล้ว — สลับเวอร์ชันเป็น ${nextVer} อัตโนมัติ (กดสั่งบิลด์อีกครั้งได้เลย)`);
+      return;
+    }
+    // Guard: if jumping more than +1 patch ahead of latest completed release, confirm clearly
+    if (releases.length > 0) {
+      const latestTag = releases[0].tag_name;
+      const expectedNext = nextPatchVersion(latestTag);
+      const pCur = parseSemver(cleanVer);
+      const pLat = parseSemver(latestTag);
+      if (pCur && pLat && pCur[0] === pLat[0] && pCur[1] === pLat[1] && pCur[2] > pLat[2] + 1) {
+        const prevTag = `v${pCur[0]}.${pCur[1]}.${pCur[2] - 1}`;
+        onNotify?.(`ยังไม่พบ ${prevTag} ที่บิลด์ผ่าน · ใช้ ${expectedNext} ก่อน`, 'warn');
+        logLine(`⚠ ยังไม่พบ ${prevTag} ที่มี .ipa ใน Releases — แนะนำให้บิลด์ ${expectedNext} ก่อน`);
+        setVersion(expectedNext);
+        return;
+      }
+    }
     setDispatching(true);
     logLine(`→ สั่งบิลด์ ${cleanVer} บน ${runnerMode === 'self-hosted' ? 'MacBook Air M1 (Self-Hosted)' : 'GitHub macOS Cloud'}...`);
     try {
@@ -370,6 +438,7 @@ export default function CompileWorkbench({ onNotify }) {
                 <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="เช่น แก้กล้องไฟเลี้ยว + อัปเดต UI" />
               </div>
             </div>
+            {versionAutoHint && <small className="ver-hint">{versionAutoHint}</small>}
 
             <div className="grid2">
               <button className={`mode-pill ${runnerMode === 'self-hosted' ? 'on' : ''}`} onClick={() => setRunnerMode('self-hosted')}>
@@ -457,6 +526,47 @@ export default function CompileWorkbench({ onNotify }) {
               </ol>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* ===== PC-ONLY PUBLISHED IPA DOWNLOADS ===== */}
+      <section className="card mac-status-card desktop-only-block">
+        <div className="mac-status-head" style={{ marginBottom: 10 }}>
+          <div className="hub-sec-title">
+            <span className="step-num">IPA</span>
+            <div>
+              <h3>ดาวน์โหลดแอป iOS (.ipa) ที่บิลด์ผ่านแล้ว (เฉพาะ PC)</h3>
+              <p>แสดงเฉพาะเวอร์ชันที่อยู่ใน GitHub Releases จริงและมีไฟล์ .ipa พร้อมติดตั้ง</p>
+            </div>
+          </div>
+          {releases[0] && (() => {
+            const ipa = (releases[0].assets || []).find((a) => /\.ipa$/i.test(a.name));
+            return ipa ? (
+              <a className="btn btn-blue" href={ipa.browser_download_url} target="_blank" rel="noreferrer">
+                ดาวน์โหลดล่าสุด ({releases[0].tag_name})
+              </a>
+            ) : null;
+          })()}
+        </div>
+        <div className="ipa-rel-list">
+          {releases.length === 0 && (
+            <small style={{ color: 'var(--navy-muted)' }}>กำลังดึงรายการ Releases ที่มีไฟล์ .ipa…</small>
+          )}
+          {releases.slice(0, 6).map((rel) => {
+            const ipa = (rel.assets || []).find((a) => /\.ipa$/i.test(a.name));
+            if (!ipa) return null;
+            return (
+              <div key={rel.id} className="ipa-rel-row">
+                <div>
+                  <b>{rel.tag_name}</b>
+                  <small>{(ipa.size / (1024 * 1024)).toFixed(2)} MB · {timeAgo(rel.published_at)}</small>
+                </div>
+                <a className="btn btn-sm btn-navy" href={ipa.browser_download_url} target="_blank" rel="noreferrer">
+                  ดาวน์โหลด .ipa
+                </a>
+              </div>
+            );
+          })}
         </div>
       </section>
 

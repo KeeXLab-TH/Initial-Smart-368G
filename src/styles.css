@@ -1087,6 +1087,30 @@ input[type="range"] { width: 100%; height: 22px; accent-color: var(--blue); curs
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.ver-hint {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--blue);
+  margin-top: -6px;
+}
+.ipa-rel-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.ipa-rel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.ipa-rel-row b { display: block; font-size: 14px; color: var(--navy); }
+.ipa-rel-row small { display: block; font-size: 11px; color: var(--navy-muted); }
 .compile-targets {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
