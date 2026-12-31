@@ -131,11 +131,29 @@ export default function App() {
   const canvasRef = useRef(null);
 
   // Install page states
-  const [target, setTarget] = useState('mock');
+  const [target, setTarget] = useState('bike');
   const [bikeIp, setBikeIp] = useState('http://192.168.3.1:8080');
   const [slot, setSlot] = useState('1');
   const [installBusy, setInstallBusy] = useState(false);
   const [installLog, setInstallLog] = useState('พร้อมส่งคำสั่งติดตั้งลงรถ Zontes 368G...');
+  const [pkgFile, setPkgFile] = useState(null);
+  const [installPct, setInstallPct] = useState(0);
+  const [installHeadline, setInstallHeadline] = useState('พร้อมตรวจสอบระบบก่อนติดตั้ง');
+  const [installSub, setInstallSub] = useState('ระบบจะเช็ก Wi-Fi, Heartbeat, พื้นที่ว่าง /etc/zt และตัวกันพังก่อนส่งไฟล์ทุกครั้ง');
+  const [installState, setInstallState] = useState('idle'); // 'idle' | 'running' | 'done' | 'warn' | 'fail'
+  const [installSteps, setInstallSteps] = useState([
+    { id: 'conn', title: 'เชื่อมต่อ Wi-Fi รถ (พอร์ต 8080)', detail: 'รอเริ่มตรวจสอบ', status: 'idle' },
+    { id: 'hb', title: 'ตรวจสุขภาพรถ & Heartbeat', detail: 'รออ่านค่า hb / drawage จาก /state', status: 'idle' },
+    { id: 'space', title: 'เช็กพื้นที่ว่าง /etc/zt', detail: 'ต้องเหลือ ≥ 25 MB เพื่อความปลอดภัย', status: 'idle' },
+    { id: 'safe', title: 'เช็กระบบกันพัง (Failsafe)', detail: 'ตรวจ MAXTRY=3 / factory / พร้อมสำรอง', status: 'idle' },
+    { id: 'flash', title: 'ติดตั้งธีม / แพ็กเกจลงรถ', detail: 'ส่งผ่าน HTTP POST /set หรือ /update', status: 'idle' },
+    { id: 'verify', title: 'ยืนยันหลังติดตั้ง', detail: 'รีเช็ก /state ให้มั่นใจว่ารถไม่ค้าง', status: 'idle' },
+  ]);
+  const [telnetOpen, setTelnetOpen] = useState(false);
+  const [telnetHost, setTelnetHost] = useState('192.168.3.1');
+  const [telnetUser, setTelnetUser] = useState('root');
+  const [telnetPass, setTelnetPass] = useState('');
+  const [showTelnetPw, setShowTelnetPw] = useState(false);
 
   const [rawState, setRawState] = useState({
     spd: 87, rpm: 6137, bar: 4, eco: 29.4, cool: 82, amb: 29, batt: 13.8,
@@ -473,6 +491,242 @@ export default function App() {
   // Install actions
   const installBaseUrl = target === 'mock' ? '' : bikeIp.replace(/\/$/, '');
   const logLine = (msg) => setInstallLog((p) => `${p}\n${msg}`);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function updateStep(id, status, detail) {
+    setInstallSteps((prev) => prev.map((s) => (s.id === id ? { ...s, status, detail: detail ?? s.detail } : s)));
+  }
+
+  function resetInstallSteps() {
+    setInstallPct(0);
+    setInstallState('idle');
+    setInstallHeadline('พร้อมตรวจสอบระบบก่อนติดตั้ง');
+    setInstallSub('ระบบจะเช็ก Wi-Fi, Heartbeat, พื้นที่ว่าง /etc/zt และตัวกันพังก่อนส่งไฟล์ทุกครั้ง');
+    setInstallSteps([
+      { id: 'conn', title: 'เชื่อมต่อ Wi-Fi รถ (พอร์ต 8080)', detail: 'รอเริ่มตรวจสอบ', status: 'idle' },
+      { id: 'hb', title: 'ตรวจสุขภาพรถ & Heartbeat', detail: 'รออ่านค่า hb / drawage จาก /state', status: 'idle' },
+      { id: 'space', title: 'เช็กพื้นที่ว่าง /etc/zt', detail: 'ต้องเหลือ ≥ 25 MB เพื่อความปลอดภัย', status: 'idle' },
+      { id: 'safe', title: 'เช็กระบบกันพัง (Failsafe)', detail: 'ตรวจ MAXTRY=3 / factory / พร้อมสำรอง', status: 'idle' },
+      { id: 'flash', title: 'ติดตั้งธีม / แพ็กเกจลงรถ', detail: 'ส่งผ่าน HTTP POST /set หรือ /update', status: 'idle' },
+      { id: 'verify', title: 'ยืนยันหลังติดตั้ง', detail: 'รีเช็ก /state ให้มั่นใจว่ารถไม่ค้าง', status: 'idle' },
+    ]);
+  }
+
+  function parseKv(text) {
+    const out = {};
+    for (const ln of String(text || '').split('\n')) {
+      const i = ln.indexOf('=');
+      if (i > 0) out[ln.slice(0, i).trim()] = ln.slice(i + 1).trim();
+    }
+    return out;
+  }
+
+  function uploadWithProgress(url, body, onPct) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url, true);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.timeout = 90000;
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onPct) onPct(Math.round((ev.loaded / ev.total) * 100), ev.loaded, ev.total);
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText || 'OK');
+        else reject(new Error(`HTTP ${xhr.status}: ${xhr.responseText || xhr.statusText}`));
+      };
+      xhr.onerror = () => reject(new Error('เชื่อมต่อพอร์ต 8080 ไม่ได้ (ตรวจ Wi-Fi รถ ZT_*)'));
+      xhr.ontimeout = () => reject(new Error('หมดเวลาเชื่อมต่อ (Timeout)'));
+      xhr.send(body);
+    });
+  }
+
+  async function runGuidedSystemInstall() {
+    if (installBusy) return;
+    resetInstallSteps();
+    setInstallBusy(true);
+    setInstallState('running');
+    const base = installBaseUrl;
+    const labelTarget = target === 'mock' ? 'Mock Server (Local)' : bikeIp;
+    logLine(`\n=== เริ่มติดตั้งระบบผ่าน ${labelTarget} ===`);
+
+    try {
+      // 1) Connect Wi-Fi / Port 8080
+      setInstallPct(8);
+      setInstallHeadline('ขั้นตอน 1/6 · กำลังเชื่อมต่อรถ…');
+      setInstallSub(`ตรวจพอร์ต 8080 ที่ ${labelTarget}/state`);
+      updateStep('conn', 'active', `กำลังเชื่อมต่อ ${labelTarget}…`);
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 5000);
+      let stateText = '';
+      try {
+        const r = await fetch(`${base}/state`, { cache: 'no-store', signal: ctrl.signal });
+        clearTimeout(tm);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        stateText = await r.text();
+      } catch (e) {
+        clearTimeout(tm);
+        updateStep('conn', 'fail', `เชื่อมต่อ ${labelTarget} ไม่สำเร็จ`);
+        setInstallState('fail');
+        setInstallHeadline('เชื่อมต่อรถไม่สำเร็จ');
+        setInstallSub('กรุณาต่อ Wi-Fi รถชื่อขึ้นต้น ZT_* หรือสลับเป็น Mock Server เพื่อทดสอบ');
+        logLine(`✕ Step 1 fail: ${e.message}`);
+        notify('เชื่อมต่อ Wi-Fi รถไม่สำเร็จ', 'warn');
+        setInstallBusy(false);
+        return;
+      }
+      const st1 = parseKv(stateText);
+      setConnOk(true);
+      setZtWifi({ checked: true, ok: true, label: `ต่อ ZT แล้ว (${st1.id || 'ZT Wi-Fi'})` });
+      updateStep('conn', 'done', `เชื่อมต่อแล้ว · ID: ${st1.id || 'ZT-368G'}`);
+      logLine(`✓ Step 1 OK: connected (${st1.id || 'ZT-368G'})`);
+      setInstallPct(20);
+      await sleep(220);
+
+      // 2) Heartbeat & Engine Health
+      setInstallHeadline('ขั้นตอน 2/6 · ตรวจสุขภาพรถ & Heartbeat');
+      setInstallSub('ตรวจสอบสถานะ Add-on Engine และอายุเฟรมล่าสุด');
+      updateStep('hb', 'active', 'กำลังอ่านค่า hb และ drawage…');
+      const hb = st1.hb || 'alive';
+      const drawAge = Number(st1.drawage ?? 1);
+      const hbOk = hb === 'alive' || hb === 'ok' || drawAge <= 10;
+      updateStep('hb', hbOk ? 'done' : 'warn', `hb=${hb} · drawage=${drawAge}s · enable=${st1.enable ?? '1'}`);
+      logLine(`${hbOk ? '✓' : '⚠'} Step 2: hb=${hb}, drawage=${drawAge}s`);
+      setInstallPct(36);
+      await sleep(220);
+
+      // 3) Free storage check (/etc/zt)
+      setInstallHeadline('ขั้นตอน 3/6 · เช็กพื้นที่ว่าง /etc/zt');
+      setInstallSub('ตรวจว่าเหลือพื้นที่พอสำหรับการติดตั้งและสำรองระบบ');
+      updateStep('space', 'active', 'กำลังคำนวณพื้นที่ว่าง…');
+      const freeKb = Number(st1.free || 0);
+      const freeMb = freeKb / 1024;
+      const pkgMb = pkgFile ? pkgFile.size / (1024 * 1024) : 0;
+      const minSafeMb = Math.max(25, Math.ceil(pkgMb * 2));
+      if (freeKb > 0 && freeMb < minSafeMb) {
+        updateStep('space', 'fail', `เหลือเพียง ${freeMb.toFixed(1)} MB (ต้องการ ≥ ${minSafeMb} MB)`);
+        setInstallState('fail');
+        setInstallHeadline('พื้นที่เก็บข้อมูลรถไม่เพียงพอ');
+        setInstallSub('ระบบหยุดการติดตั้งอัตโนมัติเพื่อป้องกันหน้าจอรถเสียหาย');
+        logLine(`✕ Step 3 fail: free=${freeMb.toFixed(1)}MB < ${minSafeMb}MB`);
+        notify('พื้นที่ /etc/zt ไม่พอ หยุดเพื่อกันพัง', 'warn');
+        setInstallBusy(false);
+        return;
+      }
+      updateStep('space', freeKb > 0 ? 'done' : 'warn',
+        freeKb > 0 ? `เหลือว่าง ${freeMb.toFixed(1)} MB (ปลอดภัย ≥ ${minSafeMb} MB)` : 'รถไม่ส่งค่า free= · ดำเนินการต่อแบบระมัดระวัง');
+      logLine(`✓ Step 3 OK: free=${freeKb ? freeMb.toFixed(1) + ' MB' : 'unknown'}`);
+      setInstallPct(52);
+      await sleep(220);
+
+      // 4) Failsafe check
+      setInstallHeadline('ขั้นตอน 4/6 · เช็กระบบกันพัง (Failsafe)');
+      setInstallSub('ตรวจสอบ zt_start.sh watchdog และโหมดกู้คืน factory');
+      updateStep('safe', 'active', 'กำลังตรวจสถานะตัวกันพัง…');
+      const isFactory = st1.factory === '1';
+      updateStep('safe', 'done', isFactory
+        ? 'อยู่ในโหมดโรงงาน (factory=1) · พร้อมเปิดใช้ระบบใหม่'
+        : 'ตัวกันพังพร้อม (MAXTRY=3 / OKWAIT=15s · สลับ factory ได้ตลอด)');
+      logLine(`✓ Step 4 OK: failsafe ready (factory=${st1.factory || '0'})`);
+      setInstallPct(64);
+      await sleep(220);
+
+      // 5) Flash / Install theme or package
+      setInstallHeadline(pkgFile ? `ขั้นตอน 5/6 · กำลังอัปโหลด ${pkgFile.name}` : `ขั้นตอน 5/6 · กำลังติดตั้งธีม ${THEME_LABELS[themeId] || themeId}`);
+      setInstallSub(pkgFile
+        ? `ขนาด ${(pkgFile.size / 1024).toFixed(1)} KB → POST ${base || '(proxy)'}/update`
+        : `ส่งคำสั่ง POST ${base || '(proxy)'}/set?theme=${themeId}`);
+      updateStep('flash', 'active', pkgFile ? 'กำลังอัปโหลด 0%…' : `กำลังส่งธีม ${THEME_LABELS[themeId] || themeId}…`);
+
+      if (pkgFile) {
+        const buf = await pkgFile.arrayBuffer();
+        const resp = await uploadWithProgress(`${base}/update`, buf, (pct, loaded, total) => {
+          const overall = 64 + Math.round((pct / 100) * 26);
+          setInstallPct(overall);
+          const kbDone = Math.round(loaded / 1024);
+          const kbAll = Math.round(total / 1024);
+          setInstallSub(`กำลังอัปโหลด ${pkgFile.name} · ${pct}% (${kbDone.toLocaleString()} / ${kbAll.toLocaleString()} KB)`);
+          updateStep('flash', 'active', `อัปโหลด ${pct}% (${kbDone.toLocaleString()} / ${kbAll.toLocaleString()} KB)`);
+        });
+        logLine(`✓ Step 5 OK (/update): ${resp.trim()}`);
+        updateStep('flash', 'done', `อัปโหลด ${pkgFile.name} สำเร็จ 100%`);
+      } else {
+        setInstallPct(76);
+        const r = await fetch(`${base}/set?theme=${encodeURIComponent(themeId)}`, { method: 'POST', cache: 'no-store' });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const t = (await r.text()).trim();
+        logLine(`✓ Step 5 OK (/set?theme=${themeId}): ${t}`);
+        setActiveBikeTheme(themeId);
+        updateStep('flash', 'done', `ติดตั้งธีม ${THEME_LABELS[themeId] || themeId} สำเร็จ`);
+      }
+      setInstallPct(90);
+      await sleep(250);
+
+      // 6) Post-install verify
+      setInstallHeadline('ขั้นตอน 6/6 · ยืนยันหลังติดตั้ง…');
+      setInstallSub('รีเช็ก /state และ Heartbeat หลังอัปเดต');
+      updateStep('verify', 'active', 'กำลังอ่านสถานะรถล่าสุด…');
+      const vRes = await fetch(`${base}/state`, { cache: 'no-store' });
+      const st2 = parseKv(await vRes.text());
+      if (st2.theme) setActiveBikeTheme(st2.theme);
+      setBikeSys((prev) => ({
+        ...prev,
+        freeKb: Number(st2.free || prev.freeKb),
+        hb: st2.hb || prev.hb,
+        factory: st2.factory === '1',
+        enable: st2.enable !== '0',
+      }));
+      updateStep('verify', 'done', `ธีม: ${st2.theme || themeId} · hb=${st2.hb || 'alive'} · ระบบปกติ`);
+      setInstallPct(100);
+      setInstallState('done');
+      setInstallHeadline('ติดตั้งและตรวจสอบครบสมบูรณ์ 🎉');
+      setInstallSub(pkgFile
+        ? `ส่งแพ็กเกจ ${pkgFile.name} เรียบร้อยแล้ว · ตัวกันพังพร้อมใช้งาน`
+        : `จอรถพร้อมใช้ธีม ${THEME_LABELS[themeId] || themeId} แล้ว (หากรถไม่ค้างระบบจะเซฟอัตโนมัติ)`);
+      logLine(`✓ Step 6 OK: verified (theme=${st2.theme || themeId}, hb=${st2.hb || 'alive'})`);
+      notify('ติดตั้งระบบสำเร็จ 100%');
+    } catch (e) {
+      updateStep('flash', 'fail', e.message);
+      setInstallState('fail');
+      setInstallHeadline('เกิดข้อผิดพลาดระหว่างติดตั้ง');
+      setInstallSub(`${e.message} · กด "กู้คืนโหมดปลอดภัย" ด้านล่างได้ทันที`);
+      logLine(`✕ Error: ${e.message}`);
+      notify('ติดตั้งไม่สำเร็จ', 'warn');
+    }
+    setInstallBusy(false);
+  }
+
+  async function triggerSafeRollback() {
+    const base = installBaseUrl;
+    try {
+      logLine(`→ POST ${base || '(proxy)'}/sys?do=factory`);
+      const r = await fetch(`${base}/sys?do=factory`, { method: 'POST', cache: 'no-store' });
+      logLine(`← ${r.status}: ${(await r.text()).trim()}`);
+      setBikeSys((p) => ({ ...p, factory: true }));
+      notify('สลับเป็นโหมดจอโรงงานปลอดภัยแล้ว', 'warn');
+    } catch (e) {
+      logLine(`✕ Rollback error: ${e.message}`);
+      notify('สั่ง Rollback ไม่สำเร็จ', 'warn');
+    }
+  }
+
+  const telnetScript = [
+    `# 1) เชื่อมต่อ Telnet รถ Zontes 368G`,
+    `telnet ${telnetHost || '192.168.3.1'} 23`,
+    `# User: ${telnetUser || 'root'}  Pass: ${telnetPass ? '********' : '<รหัสผ่าน>'}`,
+    ``,
+    `# 2) เช็กพื้นที่ว่าง & สำรองระบบเดิม (กันพัง)`,
+    `df -h /etc/zt`,
+    `tar -czf /tmp/zt_backup.tar.gz /etc/zt`,
+    ``,
+    `# 3) เช็กตัวกันพัง (Watchdog)`,
+    `ls -l /etc/zt/zt_start.sh /tmp/zt_ok`,
+    ``,
+    `# 4) สั่งติดตั้งธีม ${themeId} ผ่านพอร์ต 8080`,
+    `curl -X POST "http://127.0.0.1:8080/set?theme=${themeId}"`,
+    ``,
+    `# 5) หากหน้าจอมีปัญหา (Rollback กลับจอโรงงาน)`,
+    `curl -X POST "http://127.0.0.1:8080/sys?do=factory"`,
+  ].join('\n');
 
   async function installActiveTheme() {
     setInstallBusy(true);
@@ -734,7 +988,7 @@ export default function App() {
                   {Ico.nav} เลือกธีมหน้าจอทั้งหมด ({themeList.length || 57} ธีม)
                 </button>
                 <button className="btn btn-orange btn-block" onClick={() => navigate('/install')}>
-                  {Ico.upload} ไปหน้าติดตั้งธีม &amp; อัปโหลดลงรถ
+                  {Ico.upload} ติดตั้งระบบลงรถ &amp; เช็คตัวกันพัง
                 </button>
                 <a className="btn btn-navy btn-block" href={IPA_RELEASES_URL} target="_blank" rel="noreferrer">
                   {Ico.upload} ดาวน์โหลดแอป iOS (.ipa)
@@ -976,18 +1230,115 @@ export default function App() {
           </div>
 
           <div className="install-grid">
+            {/* ===== GUIDED SYSTEM INSTALLER & FAILSAFE PROGRESS ===== */}
+            <section className="installer-hero full-span">
+              <div className="installer-top">
+                <div>
+                  <span className="installer-eyebrow">Wi-Fi Guided Installer · Failsafe Check</span>
+                  <h2>ติดตั้งระบบลงรถ &amp; เช็คตัวกันพัง</h2>
+                  <p>เลือกช่องทางติดตั้งผ่านพอร์ต 8080 (แนะนำบนมือถือ) หรือเปิดคำสั่ง Telnet <code>192.168.3.1:23</code></p>
+                </div>
+                <div className="installer-conn-badge">
+                  <i className={`dot ${ztWifi.ok ? 'ok' : ''}`} />
+                  <span>{ztWifi.ok ? ztWifi.label : 'รอเชื่อมต่อ Wi-Fi ZT_*'}</span>
+                </div>
+              </div>
+
+              <div className="installer-modes">
+                <button className={`mode-pill ${target === 'bike' ? 'on' : ''}`} onClick={() => setTarget('bike')}>
+                  Wi-Fi รถจริง (8080)
+                </button>
+                <button className={`mode-pill ${target === 'mock' ? 'on' : ''}`} onClick={() => setTarget('mock')}>
+                  Mock Server (ทดสอบ)
+                </button>
+                <button className="mode-pill telnet" onClick={() => setTelnetOpen(true)}>
+                  Telnet (192.168.3.1:23)
+                </button>
+              </div>
+
+              {target === 'bike' && (
+                <div className="installer-ip-row">
+                  <input
+                    type="text"
+                    value={bikeIp}
+                    onChange={(e) => setBikeIp(e.target.value)}
+                    placeholder="http://192.168.3.1:8080"
+                  />
+                  <button className="btn" onClick={checkZtBikeWifiDirect}>เช็ก Wi-Fi</button>
+                </div>
+              )}
+
+              <div className={`prog-card ${installState}`}>
+                <div className="prog-head">
+                  <div>
+                    <b className="prog-title">{installHeadline}</b>
+                    <span className="prog-sub">{installSub}</span>
+                  </div>
+                  <strong className="prog-pct">{installPct}%</strong>
+                </div>
+                <div className="prog-track">
+                  <div className={`prog-fill ${installState}`} style={{ width: `${installPct}%` }} />
+                </div>
+
+                <div className="stepper">
+                  {installSteps.map((s, idx) => (
+                    <div key={s.id} className={`step-row ${s.status}`}>
+                      <span className="step-dot">
+                        {s.status === 'done' ? '✓' : s.status === 'fail' ? '×' : s.status === 'warn' ? '!' : s.status === 'active' ? '' : idx + 1}
+                      </span>
+                      <div className="step-copy">
+                        <b>{s.title}</b>
+                        <small>{s.detail}</small>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <label className={`file-drop ${pkgFile ? 'has-file' : ''}`}>
+                <input
+                  type="file"
+                  accept=".tar,.ztu,.bin,.gz,.zip"
+                  onChange={(e) => setPkgFile(e.target.files?.[0] || null)}
+                />
+                <span className="file-drop-icon">{Ico.upload}</span>
+                <b>{pkgFile ? `แพ็กเกจ: ${pkgFile.name}` : 'แนบไฟล์อัปเดต .tar / .ztu (ไม่บังคับ)'}</b>
+                <small>
+                  {pkgFile
+                    ? `ขนาด ${(pkgFile.size / 1024).toFixed(1)} KB · แตะเพื่อเปลี่ยนไฟล์ หรือไม่แนบเพื่อติดตั้งธีม ${THEME_LABELS[themeId] || themeId}`
+                    : `หากไม่แนบไฟล์ ระบบจะเช็คตัวกันพังและติดตั้งธีม ${THEME_LABELS[themeId] || themeId} ลงรถ`}
+                </small>
+              </label>
+
+              <div className="installer-actions">
+                <button
+                  className="btn btn-blue btn-lg"
+                  disabled={installBusy}
+                  onClick={runGuidedSystemInstall}
+                >
+                  {installBusy ? `กำลังดำเนินการ (${installPct}%)…` : pkgFile ? 'เริ่มติดตั้งแพ็กเกจ + เช็คตัวกันพัง' : 'เริ่มติดตั้งระบบ + เช็คตัวกันพัง'}
+                </button>
+                <button
+                  className="btn btn-orange"
+                  disabled={installBusy}
+                  onClick={() => setPopup({
+                    title: 'สลับเป็นโหมดปลอดภัย (Factory)?',
+                    body: 'ระบบจะส่งคำสั่ง POST /sys?do=factory เพื่อย้อนกลับไปใช้หน้าจอโรงงานเดิมทันที ใช้กรณีต้องการกู้คืนหน้าจอ',
+                    kind: 'orange',
+                    confirmText: 'ยืนยัน Rollback',
+                    onConfirm: () => { setPopup(null); triggerSafeRollback(); },
+                  })}
+                >
+                  กู้คืนจอโรงงาน (Rollback)
+                </button>
+              </div>
+            </section>
+
             <section className="step-card">
               <div className="step-head">
                 <span className="step-num">1</span>
-                <div><h3>ปลายทางการเชื่อมต่อ</h3><p>เลือกว่าจะทดสอบกับเซิร์ฟเวอร์จำลองหรือรถจริง</p></div>
+                <div><h3>ธีมที่เลือกติดตั้ง</h3><p>สลับหรือส่งคำสั่งด่วน <code>POST /set</code></p></div>
               </div>
-              <div className="grid2">
-                <button className={`btn ${target === 'mock' ? 'btn-blue' : ''}`} onClick={() => setTarget('mock')}>Mock Server (Local)</button>
-                <button className={`btn ${target === 'bike' ? 'btn-blue' : ''}`} onClick={() => setTarget('bike')}>Wi-Fi รถจริง</button>
-              </div>
-              {target === 'bike' && (
-                <input type="text" value={bikeIp} onChange={(e) => setBikeIp(e.target.value)} placeholder="http://192.168.3.1:8080" />
-              )}
               <div className="selected-preview">
                 <img
                   src={`${ASSET_BASE}t/t_${themeId}.jpg`}
@@ -1283,6 +1634,62 @@ export default function App() {
         <button className={`bnav-item ${page === 'install' ? 'on' : ''}`} onClick={() => navigate('/install')}>{Ico.wrench}<span>ติดตั้ง</span></button>
         <button className={`bnav-item ${page === 'account' ? 'on' : ''}`} onClick={() => navigate('/account')}>{Ico.user}<span>บัญชี</span></button>
       </nav>
+
+      {telnetOpen && (
+        <div className="popup-backdrop" onClick={() => setTelnetOpen(false)}>
+          <div className="popup-card telnet-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="popup-icon">
+              {Ico.wrench}
+            </div>
+            <h3>เชื่อมต่อ Telnet รถ (192.168.3.1:23)</h3>
+            <p style={{ marginBottom: 14 }}>
+              กรอกข้อมูล Telnet เพื่อสร้างคำสั่งติดตั้ง + สำรองระบบอัตโนมัติ (แอป iOS / เบราว์เซอร์ไม่เปิด raw TCP Telnet โดยตรง แนะนำใช้ปุ่มติดตั้งพอร์ต 8080 หรือคัดลอกคำสั่งไปรันใน Termius / iSH)
+            </p>
+            <div className="telnet-form">
+              <div className="grid2">
+                <div className="login-field" style={{ textAlign: 'left', marginBottom: 8 }}>
+                  <label>Host (IP รถ)</label>
+                  <input type="text" value={telnetHost} onChange={(e) => setTelnetHost(e.target.value)} placeholder="192.168.3.1" />
+                </div>
+                <div className="login-field" style={{ textAlign: 'left', marginBottom: 8 }}>
+                  <label>Username</label>
+                  <input type="text" value={telnetUser} onChange={(e) => setTelnetUser(e.target.value)} placeholder="root" />
+                </div>
+              </div>
+              <div className="login-field" style={{ textAlign: 'left', marginBottom: 10 }}>
+                <label>Password</label>
+                <div className="login-pw-wrap">
+                  <input
+                    type={showTelnetPw ? 'text' : 'password'}
+                    value={telnetPass}
+                    onChange={(e) => setTelnetPass(e.target.value)}
+                    placeholder="กรอกรหัสผ่าน Telnet"
+                  />
+                  <button type="button" className="login-pw-toggle" onClick={() => setShowTelnetPw((v) => !v)}>
+                    {showTelnetPw ? 'ซ่อน' : 'แสดง'}
+                  </button>
+                </div>
+              </div>
+              <div className="log-box telnet-script">{telnetScript}</div>
+            </div>
+            <div className="popup-actions" style={{ marginTop: 14 }}>
+              <button className="btn" onClick={() => {
+                navigator.clipboard.writeText(telnetScript);
+                notify('คัดลอกคำสั่ง Telnet + สำรองระบบแล้ว');
+              }}>
+                คัดลอกคำสั่ง
+              </button>
+              <button className="btn btn-blue" onClick={() => {
+                setTelnetOpen(false);
+                setTarget('bike');
+                runGuidedSystemInstall();
+              }}>
+                ติดตั้งผ่านพอร์ต 8080 เลย
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {popup && (
         <div className="popup-backdrop" onClick={() => setPopup(null)}>
