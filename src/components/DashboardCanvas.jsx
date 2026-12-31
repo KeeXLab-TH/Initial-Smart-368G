@@ -290,12 +290,13 @@ export default function DashboardCanvas({
       }
 
       const cache = imgCacheRef.current;
-      const bIm = (baseUrl && cache[baseUrl]) || cache[fallbackBgUrl] || cache[fallbackThumbUrl];
-      const oIm = ovlUrl ? cache[ovlUrl] : null;
+      const usingFullLayers = Boolean(baseUrl && cache[baseUrl]);
+      const bIm = usingFullLayers ? cache[baseUrl] : (cache[fallbackBgUrl] || cache[fallbackThumbUrl]);
+      const oIm = usingFullLayers && ovlUrl ? cache[ovlUrl] : null;
       if (layers.base && bIm) ctx.drawImage(bIm, 0, 0, W, H);
 
       let drawnOvl = false;
-      if (themeSpec && screen === 'ride') {
+      if (usingFullLayers && themeSpec && screen === 'ride') {
         for (const r of themeSpec.rows) {
           if (r.kind === 'anim' && layers.anim) {
             const p = (m === 's' && r.picS) ? r.picS : r.picT;
@@ -351,9 +352,9 @@ export default function DashboardCanvas({
         if (layers.text) drawExactTextRows(ctx, themeSpec.rows, telemetry, m);
       }
 
-      if (!drawnOvl && layers.ovl && oIm) ctx.drawImage(oIm, 0, 0, W, H);
+      if (usingFullLayers && !drawnOvl && layers.ovl && oIm) ctx.drawImage(oIm, 0, 0, W, H);
 
-      if (screen === 'welc' && layers.text) {
+      if (usingFullLayers && screen === 'welc' && layers.text) {
         ctx.save();
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fff';
@@ -363,7 +364,7 @@ export default function DashboardCanvas({
         ctx.fillStyle = '#ffd21f';
         ctx.fillText(telemetry.tag, 640, 370);
         ctx.restore();
-      } else if (screen === 'pop' && layers.text) {
+      } else if (usingFullLayers && screen === 'pop' && layers.text) {
         ctx.save();
         ctx.textAlign = 'center';
         ctx.fillStyle = '#ffd21f';
