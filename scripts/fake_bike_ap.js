@@ -520,6 +520,12 @@ function startTelnetServer() {
 
           let out = '';
           if (/zt_ver\.txt/i.test(mainCmd)) out = `${bikeState.ver || '78'}\r\n`;
+          else if (/grep.*zt_lic/i.test(mainCmd)) out = `${bikeState.lic || 'unlocked'}\r\n`;
+          else if (/md5sum\s+\/usr\/bin\/Launcher/i.test(mainCmd)) out = 'e0a133c4326860b1c2a0e3a6e67972ee\r\n';
+          else if (/ls\s+-l\s+\/usr\/bin\/Launcher/i.test(mainCmd)) out = '-rwxr-xr-x 1 root root 116957280 Jan  1  2026 /usr/bin/Launcher\r\n';
+          else if (/JC_/.test(mainCmd) && /Launcher/i.test(mainCmd)) out = 'JC_368GV25\r\nJC_368GV25_V\r\nJC_5T3_V\r\nJC_703T25\r\nJC_703T25_V\r\n';
+          else if (/_ZN13SerialManager4dataE/.test(mainCmd)) out = 'YES\r\n';
+          else if (/&&\s*echo\s+YES\s*\|\|\s*echo\s+NO/i.test(mainCmd)) out = 'YES\r\n';
           else if (/^uname\b/i.test(mainCmd)) out = 'Linux ZT-368G 4.9.118 armv7l GNU/Linux\r\n';
           else if (/^pwd$/i.test(mainCmd)) out = '/root\r\n';
           else if (/^id$/i.test(mainCmd)) out = 'uid=0(root) gid=0(root)\r\n';
