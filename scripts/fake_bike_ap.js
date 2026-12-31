@@ -684,8 +684,15 @@ function initVirtualZtFiles() {
   return virtualZtFiles;
 }
 
-function applyTarToVirtualZt(tarBuf) {
+function applyTarToVirtualZt(tarBuf, clearPrefixes = []) {
   const files = initVirtualZtFiles();
+  if (clearPrefixes.length) {
+    for (const k of [...files.keys()]) {
+      if (clearPrefixes.some((p) => k.startsWith(p)) && !/^th\/mine[123]\//.test(k)) {
+        files.delete(k);
+      }
+    }
+  }
   let count = 0;
   for (const ent of parseTarEntries(tarBuf)) {
     const md5 = crypto.createHash('md5').update(ent.data).digest('hex');
@@ -879,6 +886,12 @@ function startTelnetServer() {
               console.log(`[VIRTUAL /etc/zt] applied zt_wu.tar (${cnt} files)`);
             }
             out = 'ZT_SYN_2\r\nZT_CP_2\r\n';
+          } else if (/tar\s+xf\s+\/tmp\/zt_pics\.tar\b/i.test(mainCmd)) {
+            if (virtualTmpFiles.has('/tmp/zt_pics.tar')) {
+              const cnt = applyTarToVirtualZt(virtualTmpFiles.get('/tmp/zt_pics.tar'), ['th/', 'fonts/']);
+              console.log(`[VIRTUAL /etc/zt] applied zt_pics.tar (${cnt} files)`);
+            }
+            out = 'ZT_PIC_2\r\nZT_MINE=0=\r\n';
           } else if (/mv\s+\/etc\/zt\/zt_a2\.so\.new\s+\/etc\/zt\/zt_a2\.so/i.test(mainCmd)) {
             const soBuf = virtualTmpFiles.get('/etc/zt/zt_a2.so.new');
             if (soBuf) {
@@ -908,7 +921,7 @@ function startTelnetServer() {
           else if (/cat\s+\/etc\/zt\/theme/i.test(mainCmd)) out = `${bikeState.theme}\r\n`;
           else if (/cat\s+\/etc\/zt\/enable/i.test(mainCmd)) out = `${bikeState.enable}\r\n`;
           else if (/cat\s+\/etc\/zt\/bootfail/i.test(mainCmd)) out = '0\r\n';
-          else if (/ls\b.*\/etc\/zt/i.test(mainCmd)) out = 'fonts  th  www  theme  zt_start.sh  zt_theme.so  zt_ver.txt\r\n';
+          else if (/^ls\b.*\/etc\/zt/i.test(mainCmd)) out = 'fonts  th  www  theme  zt_start.sh  zt_theme.so  zt_ver.txt\r\n';
           else {
             // Match ALL `... && echo <TOKEN>` occurrences in mainCmd (excluding `echo ... > file` redirects)
             const tokens = [];
