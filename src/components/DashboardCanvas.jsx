@@ -112,7 +112,28 @@ export default function DashboardCanvas({
       }
       gctx.putImageData(imgData, 0, 0);
       ctx.drawImage(gc, x, y, w, h);
+      return;
     }
+
+    // Fallback (identical to emulator.html) when a theme gauge has no *_thr.png mask
+    ctx.save();
+    if (w > h * 2.4) {
+      ctx.beginPath();
+      ctx.rect(x, y, w * p, h);
+      ctx.clip();
+      ctx.drawImage(im, x, y, w, h);
+    } else {
+      const cx = x + w / 2;
+      const cy = y + h * 0.62;
+      const rad = Math.max(w, h) * 0.95;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, rad, Math.PI * 0.85, Math.PI * (0.85 + 1.30 * p), false);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(im, x, y, w, h);
+    }
+    ctx.restore();
   }
 
   function drawRowBox(ctx, r) {
