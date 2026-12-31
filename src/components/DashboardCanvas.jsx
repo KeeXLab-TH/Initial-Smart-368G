@@ -2,7 +2,10 @@ import React, { useEffect, useRef } from 'react';
 
 const W = 1280;
 const H = 720;
-const ASSET_BASE = import.meta.env.BASE_URL || '/';
+const ASSET_BASE =
+  typeof window !== 'undefined' && window.location.pathname.startsWith('/Initial-Zontes-SMART')
+    ? '/Initial-Zontes-SMART/'
+    : '/';
 
 function isUnitText(t) {
   return t === 'km' || t === 'km/L' || t === 'L' || t === 'V' || t === 'h' || t === 'psi' || t === '°C' || t === 'KM/H';

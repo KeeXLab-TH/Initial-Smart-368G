@@ -47,7 +47,10 @@ function categoryOf(id) {
   return 'graphic';
 }
 
-const ASSET_BASE = import.meta.env.BASE_URL || '/';
+const ASSET_BASE =
+  typeof window !== 'undefined' && window.location.pathname.startsWith('/Initial-Zontes-SMART')
+    ? '/Initial-Zontes-SMART/'
+    : '/';
 const IPA_RELEASES_URL = 'https://github.com/KeeXLab-TH/Initial-Zontes-SMART/releases/latest';
 
 function parsePath(pathname) {
