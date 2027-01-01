@@ -190,6 +190,10 @@ export default function App() {
   const [telnetUser, setTelnetUser] = useState('root');
   const [telnetPass, setTelnetPass] = useState('');
   const [showTelnetPw, setShowTelnetPw] = useState(false);
+  const [bikePath, setBikePath] = useState('/etc/zt');
+  const [bikeFiles, setBikeFiles] = useState([]);
+  const [bikeFilesBusy, setBikeFilesBusy] = useState(false);
+  const [bikeFileContent, setBikeFileContent] = useState(null); // { path, content }
   const [errorLogs, setErrorLogs] = useState(() => {
     try { return JSON.parse(localStorage.getItem('izs_error_logs') || '[]'); } catch { return []; }
   });
@@ -1034,6 +1038,86 @@ export default function App() {
     setInstallBusy(false);
   }
 
+  async function loadBikeDir(dirPath = bikePath) {
+    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    if (!plugin || typeof plugin.listDir !== 'function') {
+      notify('จัดการไฟล์บนรถใช้งานได้ในแอป iOS v1.4.13+ (ผ่าน Telnet :23)', 'warn');
+      return;
+    }
+    setBikeFilesBusy(true);
+    try {
+      const res = await plugin.listDir({ host: '192.168.3.1', telnetPort: 23, path: dirPath });
+      setBikePath(res?.path || dirPath);
+      setBikeFiles(Array.isArray(res?.entries) ? res.entries : []);
+      setBikeFileContent(null);
+    } catch (e) {
+      const msg = String(e?.message || e);
+      recordAppError(`BikeTelnet.listDir(${dirPath})`, msg);
+      notify(`เปิดโฟลเดอร์ไม่สำเร็จ: ${msg}`, 'warn');
+    } finally {
+      setBikeFilesBusy(false);
+    }
+  }
+
+  async function openBikeFile(filePath) {
+    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    if (!plugin || typeof plugin.readFile !== 'function') return;
+    setBikeFilesBusy(true);
+    try {
+      const res = await plugin.readFile({ host: '192.168.3.1', telnetPort: 23, path: filePath });
+      setBikeFileContent({ path: res?.path || filePath, content: res?.content || '(ว่าง)' });
+    } catch (e) {
+      notify(`อ่านไฟล์ไม่สำเร็จ: ${e?.message || e}`, 'warn');
+    } finally {
+      setBikeFilesBusy(false);
+    }
+  }
+
+  async function removeBikePath(targetPath) {
+    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    if (!plugin || typeof plugin.deletePath !== 'function') return;
+    setBikeFilesBusy(true);
+    try {
+      await plugin.deletePath({ host: '192.168.3.1', telnetPort: 23, path: targetPath });
+      notify(`ลบ ${targetPath} แล้ว`);
+      await loadBikeDir(bikePath);
+    } catch (e) {
+      recordAppError(`BikeTelnet.deletePath(${targetPath})`, e?.message || e);
+      notify(`ลบไม่สำเร็จ: ${e?.message || e}`, 'warn');
+    } finally {
+      setBikeFilesBusy(false);
+    }
+  }
+
+  async function runNativeTelnetUninstallAll() {
+    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    if (!plugin || typeof plugin.uninstallAll !== 'function') {
+      setTelnetAction('uninstall');
+      setTelnetOpen(true);
+      return;
+    }
+    setInstallBusy(true);
+    setInstallState('running');
+    setInstallPct(20);
+    setInstallHeadline('กำลังถอนการติดตั้งระบบทั้งหมดบนรถ...');
+    try {
+      await plugin.uninstallAll({ host: '192.168.3.1', telnetPort: 23 });
+      setInstallPct(100);
+      setInstallState('done');
+      setInstallHeadline('ถอนการติดตั้งถาวรสำเร็จ (กำลังรีบูตจอรถ)');
+      notify('ถอนการติดตั้งถาวรสำเร็จแล้ว!');
+    } catch (e) {
+      const msg = String(e?.message || e);
+      recordAppError('BikeTelnet.uninstallAll', msg);
+      setInstallState('fail');
+      setInstallHeadline('ถอนการติดตั้งไม่สำเร็จ');
+      setInstallSub(msg);
+      notify(`ถอนการติดตั้งไม่สำเร็จ: ${msg}`, 'warn');
+    } finally {
+      setInstallBusy(false);
+    }
+  }
+
   async function runNativeTelnetRepair8080() {
     const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
     if (!plugin || typeof plugin.repair8080 !== 'function') {
@@ -1798,6 +1882,9 @@ export default function App() {
             <button className={installTab === 'display' ? 'on' : ''} onClick={() => setInstallTab('display')}>
               โหมดจอ &amp; ตั้งค่าจอ
             </button>
+            <button className={installTab === 'files' ? 'on' : ''} onClick={() => { setInstallTab('files'); if (!bikeFiles.length) loadBikeDir(bikePath); }}>
+              ไฟล์ &amp; ถอนระบบ
+            </button>
             <button className={installTab === 'help' ? 'on' : ''} onClick={() => setInstallTab('help')}>
               ช่วยเหลือ &amp; ควบคุมจอ
             </button>
@@ -1807,7 +1894,7 @@ export default function App() {
             <div className="wifi-lock-banner">
               <div>
                 <b>ล็อกปุ่มสั่งงานชั่วคราว (ยังไม่ได้เชื่อมต่อ Wi-Fi รถ ZT_*)</b>
-                <small>เพื่อป้องกันการกดปุ่มผิดพลาด กรุณาเชื่อมต่อ Wi-Fi รถ <code>ZT_*</code> แล้วกดปุ่มเช็ก Wi-Fi (หรือสลับเป็น Mock Server เพื่อทดสอบ)</small>
+                <small>{isNativeApp ? 'กรุณาเชื่อมต่อ Wi-Fi รถ ZT_* แล้วกดปุ่มเช็ก Wi-Fi' : 'เพื่อป้องกันการกดปุ่มผิดพลาด กรุณาเชื่อมต่อ Wi-Fi รถ ZT_* แล้วกดปุ่มเช็ก Wi-Fi (หรือสลับเป็น Mock Server เพื่อทดสอบ)'}</small>
               </div>
               <button className="btn btn-orange" onClick={checkZtBikeWifiDirect}>เช็ก Wi-Fi ZT_*</button>
             </div>
@@ -2230,6 +2317,130 @@ export default function App() {
                   </div>
                   <button className="btn btn-blue btn-block" disabled={installBusy || !bikeReady} onClick={saveDisplaySettings}>
                     บันทึกการตั้งค่าจอลงรถ (POST /set)
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* ===== SUB-TAB: ไฟล์บนรถ & ถอนการติดตั้ง ===== */}
+          {installTab === 'files' && (
+            <div className="install-grid">
+              <section className="step-card full-span">
+                <div className="step-head" style={{ justifyContent: 'space-between', width: '100%' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span className="step-num">FS</span>
+                    <div>
+                      <h3>จัดการไฟล์ &amp; โฟลเดอร์บนรถ</h3>
+                      <p>อ่าน/เปิดดู/ลบไฟล์ใน <code>{bikePath}</code> ผ่าน Telnet (:23) โดยไม่ต้องต่อคอม</p>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      className="btn"
+                      disabled={bikeFilesBusy || bikePath === '/'}
+                      onClick={() => {
+                        const up = bikePath.replace(/\/+$/, '').split('/').slice(0, -1).join('/') || '/';
+                        loadBikeDir(up);
+                      }}
+                    >
+                      ↑ ย้อนกลับ
+                    </button>
+                    <button className="btn btn-blue" disabled={bikeFilesBusy} onClick={() => loadBikeDir(bikePath)}>
+                      {bikeFilesBusy ? 'กำลังโหลด…' : 'รีเฟรช'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="file-quick-paths">
+                  {['/etc/zt', '/etc/zt/th', '/etc/zt/fonts', '/etc/zt/www', '/tmp'].map((p) => (
+                    <button key={p} className={`pill-btn ${bikePath === p ? 'on' : ''}`} onClick={() => loadBikeDir(p)}>
+                      {p}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="file-list-box">
+                  {bikeFiles.length === 0 ? (
+                    <div className="file-empty">
+                      {bikeFilesBusy ? 'กำลังอ่านโฟลเดอร์จากรถ…' : 'กด "รีเฟรช" หรือเลือกโฟลเดอร์ด้านบนขณะต่อ Wi-Fi ZT_*'}
+                    </div>
+                  ) : (
+                    bikeFiles.map((ent) => {
+                      const full = `${bikePath.replace(/\/+$/, '')}/${ent.name}`;
+                      const canDel = full.startsWith('/etc/zt/') || full.startsWith('/tmp/');
+                      return (
+                        <div key={ent.name} className="file-row">
+                          <button
+                            type="button"
+                            className="file-row-main"
+                            onClick={() => (ent.type === 'dir' ? loadBikeDir(full) : openBikeFile(full))}
+                          >
+                            <span className="file-ico">{ent.type === 'dir' ? '📁' : '📄'}</span>
+                            <span className="file-name">{ent.name}</span>
+                            <span className="file-meta">
+                              {ent.type === 'dir' ? 'โฟลเดอร์' : `${ent.size >= 1048576 ? `${(ent.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(ent.size / 1024))} KB`}`}
+                            </span>
+                          </button>
+                          {canDel && (
+                            <button
+                              type="button"
+                              className="file-del-btn"
+                              onClick={() => setPopup({
+                                title: `ลบ ${ent.name}?`,
+                                body: `ต้องการลบ ${full} ออกจากรถใช่หรือไม่ (ไม่สามารถกู้คืนได้)`,
+                                kind: 'orange',
+                                confirmText: 'ยืนยันลบ',
+                                onConfirm: () => { setPopup(null); removeBikePath(full); },
+                              })}
+                            >
+                              ลบ
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {bikeFileContent && (
+                  <div className="file-viewer">
+                    <div className="file-viewer-head">
+                      <b>{bikeFileContent.path}</b>
+                      <button className="btn" onClick={() => setBikeFileContent(null)}>ปิด</button>
+                    </div>
+                    <pre className="log-box" style={{ maxHeight: 240, margin: 0 }}>{bikeFileContent.content}</pre>
+                  </div>
+                )}
+              </section>
+
+              <section className="step-card full-span">
+                <div className="step-head">
+                  <span className="step-num">!</span>
+                  <div>
+                    <h3>ติดตั้ง / ถอนการติดตั้งระบบบนรถ (ไม่ต้องใช้คอม)</h3>
+                    <p>ล้างไฟล์เก่าซ้ำซ้อน อัปเดต 80 ธีม หรือถอนการติดตั้งคืนค่าโรงงานทั้งหมดพร้อมรีบูตจอ</p>
+                  </div>
+                </div>
+                <div className="grid3">
+                  <button className="btn btn-navy" disabled={installBusy} onClick={runNativeTelnetSystemUpdate}>
+                    อัปเดตเว็บ &amp; 80 ธีม
+                  </button>
+                  <button className="btn" disabled={installBusy} onClick={runNativeTelnetRepair8080}>
+                    ซ่อม 8080 &amp; รีบูต
+                  </button>
+                  <button
+                    className="btn btn-orange"
+                    disabled={installBusy}
+                    onClick={() => setPopup({
+                      title: 'ถอนการติดตั้งถาวร?',
+                      body: 'ระบบจะรัน uninstall.sh wipe ลบ Add-on ออกจากรถและรีบูตจอรถกลับสู่หน้าจอโรงงาน 100%',
+                      kind: 'orange',
+                      confirmText: 'ยืนยันถอนการติดตั้ง',
+                      onConfirm: () => { setPopup(null); runNativeTelnetUninstallAll(); },
+                    })}
+                  >
+                    ถอนระบบถาวร (Wipe)
                   </button>
                 </div>
               </section>

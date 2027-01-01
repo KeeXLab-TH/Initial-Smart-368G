@@ -16,6 +16,10 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "probe", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "repair8080", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "installSmartSystem", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "listDir", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readFile", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "deletePath", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "uninstallAll", returnType: CAPPluginReturnPromise),
     ]
 
     private func emitProgress(_ pct: Int, _ msg: String) {
@@ -55,6 +59,104 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve(["ok": true])
             } catch {
                 call.reject("ซ่อมพอร์ต 8080 ไม่สำเร็จ: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    @objc func uninstallAll(_ call: CAPPluginCall) {
+        let host = call.getString("host") ?? "192.168.3.1"
+        let port = UInt16(call.getInt("telnetPort") ?? 23)
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                self.emitProgress(20, "กำลังเชื่อมต่อ Telnet \(host):\(port) เพื่อถอนการติดตั้ง...")
+                let conn = try self.connectTelnet(host: host, port: port)
+                defer { conn.cancel() }
+                self.emitProgress(55, "กำลังรัน uninstall.sh wipe และคืนค่าโรงงาน...")
+                _ = try self.execTelnet(conn, "sync; [ -f /etc/zt/uninstall.sh ] && sh /etc/zt/uninstall.sh wipe; rm -rf /etc/zt_keep /tmp/zt_*; sync", timeout: 30)
+                self.emitProgress(90, "กำลังรีบูตจอรถกลับสู่ค่าโรงงาน...")
+                _ = try? self.execTelnet(conn, "sync; (sleep 1; reboot) </dev/null >/dev/null 2>&1 &", timeout: 5)
+                self.emitProgress(100, "ถอนการติดตั้งถาวรสำเร็จ!")
+                call.resolve(["ok": true])
+            } catch {
+                call.reject("ถอนการติดตั้งไม่สำเร็จ: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func sanitizePath(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clean = trimmed.replacingOccurrences(of: "\"", with: "").replacingOccurrences(of: "`", with: "").replacingOccurrences(of: "$", with: "")
+        return clean.isEmpty ? "/etc/zt" : clean
+    }
+
+    @objc func listDir(_ call: CAPPluginCall) {
+        let host = call.getString("host") ?? "192.168.3.1"
+        let port = UInt16(call.getInt("telnetPort") ?? 23)
+        let dirPath = sanitizePath(call.getString("path") ?? "/etc/zt")
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let conn = try self.connectTelnet(host: host, port: port)
+                defer { conn.cancel() }
+                let raw = try self.execTelnet(conn, "ls -la \"\(dirPath)\" 2>&1", timeout: 10)
+                var entries: [[String: Any]] = []
+                for line in raw.components(separatedBy: .newlines) {
+                    let t = line.trimmingCharacters(in: .whitespaces)
+                    if t.isEmpty || t.hasPrefix("ls ") || t.hasPrefix("total ") || t.contains("ZT_DONE_") || t.hasPrefix("#") { continue }
+                    let parts = t.split(separator: " ", maxSplits: 8, omittingEmptySubsequences: true)
+                    guard parts.count >= 9 else { continue }
+                    let perms = String(parts[0])
+                    let size = Int(parts[4]) ?? 0
+                    let name = String(parts[8]).replacingOccurrences(of: "\r", with: "")
+                    if name == "." || name == ".." { continue }
+                    let isDir = perms.hasPrefix("d")
+                    entries.append(["name": name, "type": isDir ? "dir" : "file", "size": size, "perms": perms])
+                }
+                entries.sort { a, b in
+                    let da = (a["type"] as? String) == "dir"
+                    let db = (b["type"] as? String) == "dir"
+                    if da != db { return da }
+                    return (a["name"] as? String ?? "") < (b["name"] as? String ?? "")
+                }
+                call.resolve(["ok": true, "path": dirPath, "entries": entries])
+            } catch {
+                call.reject("อ่านโฟลเดอร์ไม่สำเร็จ: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    @objc func readFile(_ call: CAPPluginCall) {
+        let host = call.getString("host") ?? "192.168.3.1"
+        let port = UInt16(call.getInt("telnetPort") ?? 23)
+        let filePath = sanitizePath(call.getString("path") ?? "/etc/zt/theme")
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let conn = try self.connectTelnet(host: host, port: port)
+                defer { conn.cancel() }
+                let raw = try self.execTelnet(conn, "head -c 32768 \"\(filePath)\" 2>&1", timeout: 10)
+                let lines = raw.components(separatedBy: .newlines).filter { !$0.contains("ZT_DONE_") && !$0.contains("head -c") }
+                call.resolve(["ok": true, "path": filePath, "content": lines.joined(separator: "\n")])
+            } catch {
+                call.reject("อ่านไฟล์ไม่สำเร็จ: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    @objc func deletePath(_ call: CAPPluginCall) {
+        let host = call.getString("host") ?? "192.168.3.1"
+        let port = UInt16(call.getInt("telnetPort") ?? 23)
+        let target = sanitizePath(call.getString("path") ?? "")
+        guard target.hasPrefix("/etc/zt/") || target.hasPrefix("/tmp/") else {
+            call.reject("อนุญาตให้ลบเฉพาะไฟล์ใน /etc/zt/ หรือ /tmp/ เท่านั้น")
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let conn = try self.connectTelnet(host: host, port: port)
+                defer { conn.cancel() }
+                _ = try self.execTelnet(conn, "rm -rf \"\(target)\" && sync", timeout: 15)
+                call.resolve(["ok": true, "deleted": target])
+            } catch {
+                call.reject("ลบไฟล์ไม่สำเร็จ: \(error.localizedDescription)")
             }
         }
     }

@@ -2770,3 +2770,33 @@ input[type="range"] { width: 100%; height: 22px; accent-color: var(--blue); curs
   flex-direction: column;
   gap: 8px;
 }
+
+.file-quick-paths { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.pill-btn {
+  border: 1px solid var(--border); background: #f8fafc; color: var(--ink);
+  border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.pill-btn.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.file-list-box {
+  border: 1px solid var(--border); border-radius: 14px; background: #f8fafc;
+  max-height: 320px; overflow-y: auto; display: flex; flex-direction: column;
+}
+.file-empty { padding: 24px 14px; text-align: center; color: var(--muted); font-size: 13px; }
+.file-row {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.file-row:last-child { border-bottom: none; }
+.file-row-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
+  background: transparent; border: none; text-align: left; cursor: pointer; padding: 4px 2px;
+}
+.file-ico { font-size: 16px; flex-shrink: 0; }
+.file-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-meta { font-size: 11.5px; color: var(--muted); flex-shrink: 0; }
+.file-del-btn {
+  border: 1px solid rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.08);
+  color: #dc2626; border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.file-viewer { margin-top: 12px; border: 1px solid var(--border); border-radius: 14px; padding: 10px; background: #fff; }
+.file-viewer-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12.5px; }
