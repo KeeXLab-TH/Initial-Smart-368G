@@ -308,46 +308,53 @@ export default function App() {
     setTimeout(() => setToast((cur) => (cur && cur.msg === msg ? null : cur)), 3000);
   }
 
+  function applyParsedStateText(st) {
+    if (!st || (!st.includes('theme=') && !st.includes('id='))) return false;
+    setConnOk(true);
+    const parsed = { faults: [] };
+    for (const ln of st.split('\n')) {
+      const i = ln.indexOf('=');
+      if (i < 1) continue;
+      const k = ln.slice(0, i).trim();
+      const v = ln.slice(i + 1).trim();
+      if (k === 'theme' && v) {
+        setActiveBikeTheme(v);
+        if (!parsePath(window.location.pathname).theme) setThemeId(v);
+      } else if (k === 'free') parsed.freeKb = Number(v) || 0;
+      else if (k === 'hb') parsed.hb = v;
+      else if (k === 'drawage') parsed.drawage = Number(v);
+      else if (k === 'enable') parsed.enable = v !== '0';
+      else if (k === 'factory') parsed.factory = v === '1';
+      else if (k === 'id') parsed.id = v;
+      else if (k === 'pkg') parsed.pkg = v;
+      else if (k === 'lic') parsed.lic = v;
+      else if (k === 'country') parsed.country = v;
+      else if (k === 'rc') parsed.rc = v === '1';
+      else if (k === 'camview') parsed.camview = v;
+      else if (k === 'wvideo') parsed.wvideo = Number(v) || 0;
+      else if (k === 'fault' && v) parsed.faults.push(v);
+    }
+    setBikeSys((prev) => ({ ...prev, ...parsed }));
+    const isZt = (parsed.id && /^ZT-/i.test(parsed.id)) || st.includes('theme=');
+    setZtWifi({
+      checked: true,
+      ok: isZt,
+      label: isZt ? `ต่อ ZT แล้ว (${parsed.id || 'ZT Wi-Fi'})` : 'ไม่พบสัญญาณ ZT',
+    });
+    return true;
+  }
+
   async function refreshState(force = false) {
-    // Skip relative /state fetch on GitHub Pages (no bike server there; avoids wasted 404s / rate limits)
-    if (!force && typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
+    // Skip relative /state fetch on GitHub Pages in mock mode (no bike server there)
+    if (!force && target === 'mock' && typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
       setConnOk(false);
       setZtWifi({ checked: true, ok: false, label: 'โหมดเว็บ GitHub (ต่อ Wi-Fi ZT ที่หน้าติดตั้ง)' });
       return;
     }
+    const base = getInstallBase();
     try {
-      const st = await (await fetch('/state', { cache: 'no-store' })).text();
-      setConnOk(true);
-      const parsed = { faults: [] };
-      for (const ln of st.split('\n')) {
-        const i = ln.indexOf('=');
-        if (i < 1) continue;
-        const k = ln.slice(0, i).trim();
-        const v = ln.slice(i + 1).trim();
-        if (k === 'theme' && v) {
-          setActiveBikeTheme(v);
-          if (!parsePath(window.location.pathname).theme) setThemeId(v);
-        } else if (k === 'free') parsed.freeKb = Number(v) || 0;
-        else if (k === 'hb') parsed.hb = v;
-        else if (k === 'drawage') parsed.drawage = Number(v);
-        else if (k === 'enable') parsed.enable = v !== '0';
-        else if (k === 'factory') parsed.factory = v === '1';
-        else if (k === 'id') parsed.id = v;
-        else if (k === 'pkg') parsed.pkg = v;
-        else if (k === 'lic') parsed.lic = v;
-        else if (k === 'country') parsed.country = v;
-        else if (k === 'rc') parsed.rc = v === '1';
-        else if (k === 'camview') parsed.camview = v;
-        else if (k === 'wvideo') parsed.wvideo = Number(v) || 0;
-        else if (k === 'fault' && v) parsed.faults.push(v);
-      }
-      setBikeSys((prev) => ({ ...prev, ...parsed }));
-      const isZt = (parsed.id && /^ZT-/i.test(parsed.id)) || st.includes('theme=');
-      setZtWifi({
-        checked: true,
-        ok: isZt,
-        label: isZt ? `ต่อ ZT แล้ว (${parsed.id || 'ZT Wi-Fi'})` : 'ไม่พบสัญญาณ ZT',
-      });
+      const st = await (await fetch(`${base}/state`, { cache: 'no-store' })).text();
+      if (!applyParsedStateText(st)) throw new Error('Invalid /state response');
       notify('อัปเดตสถานะรถเรียบร้อย');
     } catch {
       setConnOk(false);
@@ -357,22 +364,22 @@ export default function App() {
 
   async function checkZtBikeWifiDirect() {
     setZtWifi({ checked: false, ok: false, label: 'กำลังตรวจ 192.168.3.1…' });
+    const base = getInstallBase() || 'http://192.168.3.1:8080';
     try {
       const ctrl = new AbortController();
-      const tm = setTimeout(() => ctrl.abort(), 2500);
-      const r = await fetch('http://192.168.3.1:8080/state', { cache: 'no-store', signal: ctrl.signal });
+      const tm = setTimeout(() => ctrl.abort(), 3000);
+      const r = await fetch(`${base}/state`, { cache: 'no-store', signal: ctrl.signal });
       clearTimeout(tm);
       if (r.ok) {
         const txt = await r.text();
-        const m = /id=(ZT-[0-9A-Z-]+)/i.exec(txt);
-        setConnOk(true);
-        setZtWifi({ checked: true, ok: true, label: `ต่อ Wi-Fi ZT แล้ว (${m ? m[1] : 'ZT_*'})` });
-        notify('ตรวจพบ Wi-Fi รถ ZT_* แล้ว');
-        return;
+        if (applyParsedStateText(txt)) {
+          notify('ตรวจพบ Wi-Fi รถ ZT_* แล้ว');
+          return;
+        }
       }
     } catch {}
-    // Fallback to local/mock /state
-    await refreshState();
+    setConnOk(false);
+    setZtWifi({ checked: true, ok: false, label: 'ยังไม่ได้ต่อ Wi-Fi ZT_* (192.168.3.1:8080)' });
   }
 
   async function toggleBluetooth() {
@@ -451,8 +458,9 @@ export default function App() {
 
   async function loadReport() {
     setReportBusy(true);
+    const base = getInstallBase();
     try {
-      const r = await fetch('/report', { cache: 'no-store' });
+      const r = await fetch(`${base}/report`, { cache: 'no-store' });
       const txt = await r.text();
       setReportText(txt.trim() || '(ว่าง)');
       notify('ดึงรายงาน /report สำเร็จ');
@@ -785,7 +793,20 @@ export default function App() {
     return out;
   }
 
-  function uploadWithProgress(url, body, onPct) {
+  async function uploadWithProgress(url, body, onPct) {
+    // Inside Capacitor iOS/Android, use fetch() so CapacitorHttp routes through native URLSession (avoids WKWebView CORS)
+    if (isNativeApp) {
+      if (onPct) onPct(15, 0, body.byteLength || 0);
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body,
+      });
+      const txt = await r.text();
+      if (onPct) onPct(100, body.byteLength || 0, body.byteLength || 0);
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${txt || r.statusText}`);
+      return txt || 'OK';
+    }
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', url, true);
@@ -959,17 +980,24 @@ export default function App() {
     setInstallBusy(false);
   }
 
-  async function triggerSafeRollback() {
+  async function triggerSafeRollback(fullUninstall = false) {
     const base = installBaseUrl;
+    const ep = fullUninstall ? '/sys?do=uninstall' : '/sys?do=factory';
     try {
-      logLine(`→ POST ${base || '(proxy)'}/sys?do=factory`);
-      const r = await fetch(`${base}/sys?do=factory`, { method: 'POST', cache: 'no-store' });
-      logLine(`← ${r.status}: ${(await r.text()).trim()}`);
-      setBikeSys((p) => ({ ...p, factory: true }));
-      notify('สลับเป็นโหมดจอโรงงานปลอดภัยแล้ว', 'warn');
+      logLine(`→ POST ${base || '(proxy)'}${ep}`);
+      const r = await fetch(`${base}${ep}`, {
+        method: 'POST',
+        cache: 'no-store',
+        ...(fullUninstall ? { headers: { 'Content-Type': 'text/plain' }, body: 'UNINSTALL' } : {}),
+      });
+      const txt = (await r.text()).trim();
+      logLine(`← ${r.status}: ${txt}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${txt}`);
+      setBikeSys((p) => ({ ...p, factory: true, ...(fullUninstall ? { enable: false } : {}) }));
+      notify(fullUninstall ? 'ถอนการติดตั้งระบบทั้งหมดแล้ว' : 'สลับเป็นโหมดจอโรงงานปลอดภัยแล้ว', 'warn');
     } catch (e) {
       logLine(`✕ Rollback error: ${e.message}`);
-      notify('สั่ง Rollback ไม่สำเร็จ', 'warn');
+      notify(`สั่ง Rollback ไม่สำเร็จ: ${e.message}`, 'warn');
     }
   }
 
@@ -2177,25 +2205,21 @@ export default function App() {
                     <div className="grid2">
                       <button className={`btn ${camEnabled ? 'btn-blue' : ''}`} onClick={async () => {
                         setCamEnabled(true);
-                        await fetch('/sys?do=camon', { method: 'POST', cache: 'no-store' }).catch(() => {});
-                        notify('เปิดกล้องไฟเลี้ยวแล้ว (camon)');
+                        await sendBikeCmd('/sys?do=camon', 'เปิดกล้องไฟเลี้ยวแล้ว (camon)');
                       }}>เปิดกล้องไฟเลี้ยว</button>
                       <button className={`btn ${!camEnabled ? 'btn-orange' : ''}`} onClick={async () => {
                         setCamEnabled(false);
-                        await fetch('/sys?do=camoff', { method: 'POST', cache: 'no-store' }).catch(() => {});
-                        notify('ปิดกล้องไฟเลี้ยวแล้ว (camoff)', 'warn');
+                        await sendBikeCmd('/sys?do=camoff', 'ปิดกล้องไฟเลี้ยวแล้ว (camoff)');
                       }}>ปิดกล้องไฟเลี้ยว</button>
                     </div>
                     <div className="grid2">
                       <button className={`btn ${camView === 'frame' ? 'btn-navy' : ''}`} onClick={async () => {
                         setCamView('frame');
-                        await fetch('/set?camview=frame', { method: 'POST', cache: 'no-store' }).catch(() => {});
-                        notify('ตั้งค่ากล้อง: กรอบกลางจอ (frame)');
+                        await sendBikeCmd('/set?camview=frame', 'ตั้งค่ากล้อง: กรอบกลางจอ (frame)');
                       }}>กรอบกลางจอ (frame)</button>
                       <button className={`btn ${camView === 'full' ? 'btn-navy' : ''}`} onClick={async () => {
                         setCamView('full');
-                        await fetch('/set?camview=full', { method: 'POST', cache: 'no-store' }).catch(() => {});
-                        notify('ตั้งค่ากล้อง: เต็มจอ (full)');
+                        await sendBikeCmd('/set?camview=full', 'ตั้งค่ากล้อง: เต็มจอ (full)');
                       }}>เต็มจอ (full)</button>
                     </div>
                   </div>
@@ -2209,8 +2233,7 @@ export default function App() {
                       <input type="range" min="0" max="120" step="5" value={setOffSec} onChange={(e) => setSetOffSec(Number(e.target.value))} />
                     </div>
                     <button className="btn btn-orange btn-block" onClick={async () => {
-                      await fetch(`/set?setcam=on&hold=${setHoldMs}&off=${setOffSec}`, { method: 'POST', cache: 'no-store' }).catch(() => {});
-                      notify(`บันทึก SET ค้าง ${setHoldMs}ms / ปิดใน ${setOffSec}s`);
+                      await sendBikeCmd(`/set?setcam=on&hold=${setHoldMs}&off=${setOffSec}`, `บันทึก SET ค้าง ${setHoldMs}ms / ปิดใน ${setOffSec}s`);
                     }}>บันทึกตั้งค่าปุ่ม SET</button>
                   </div>
                 </div>
