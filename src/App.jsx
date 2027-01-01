@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import DashboardCanvas from './components/DashboardCanvas.jsx';
+
+const BikeTelnet = registerPlugin('BikeTelnet');
+const getBikeTelnetPlugin = () => (Capacitor.isNativePlatform() ? BikeTelnet : null);
 import CompileWorkbench from './components/CompileWorkbench.jsx';
 import FakeBikeLab from './components/FakeBikeLab.jsx';
 import {
@@ -253,7 +257,7 @@ export default function App() {
   async function bikeFetch(path, opts = {}) {
     const method = (opts.method || 'GET').toUpperCase();
     const base = getInstallBase();
-    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    const plugin = getBikeTelnetPlugin();
     if (isNativeApp && target === 'bike' && plugin && typeof plugin.bikeHttp === 'function') {
       const { host, port } = parseBikeEndpoint(base);
       const res = await plugin.bikeHttp({
@@ -436,7 +440,7 @@ export default function App() {
     } catch {}
     if (isNativeApp) {
       try {
-        const plugin = window.Capacitor?.Plugins?.BikeTelnet;
+        const plugin = getBikeTelnetPlugin();
         if (plugin && typeof plugin.probe === 'function') {
           const pr = await plugin.probe({ host: '192.168.3.1', port: 23 });
           if (pr && pr.ok) {
@@ -1011,10 +1015,10 @@ export default function App() {
         });
         logLine(`✓ Step 5 OK (/update): ${resp.trim()}`);
         updateStep('flash', 'done', `อัปโหลด ${pkgFile.name} สำเร็จ 100%`);
-      } else if (isNativeApp && target === 'bike' && window.Capacitor?.Plugins?.BikeTelnet?.setTheme) {
+      } else if (isNativeApp && target === 'bike' && getBikeTelnetPlugin()) {
         setInstallPct(76);
         const { host, port } = parseBikeEndpoint(base);
-        const res = await window.Capacitor.Plugins.BikeTelnet.setTheme({ host, httpPort: port, telnetPort: 23, theme: themeId });
+        const res = await getBikeTelnetPlugin().setTheme({ host, httpPort: port, telnetPort: 23, theme: themeId });
         logLine(`✓ Step 5 OK (native ${res?.via || 'setTheme'} -> ${themeId}): ${res?.text || 'OK'}`);
         setActiveBikeTheme(themeId);
         if (themeId.startsWith('factory_')) setBikeSys((p) => ({ ...p, factory: true }));
@@ -1086,7 +1090,7 @@ export default function App() {
   }
 
   async function loadBikeDir(dirPath = bikePath) {
-    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    const plugin = getBikeTelnetPlugin();
     if (!plugin || typeof plugin.listDir !== 'function') {
       notify('จัดการไฟล์บนรถใช้งานได้ในแอป iOS v1.4.13+ (ผ่าน Telnet :23)', 'warn');
       return;
@@ -1107,7 +1111,7 @@ export default function App() {
   }
 
   async function openBikeFile(filePath) {
-    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    const plugin = getBikeTelnetPlugin();
     if (!plugin || typeof plugin.readFile !== 'function') return;
     setBikeFilesBusy(true);
     try {
@@ -1121,7 +1125,7 @@ export default function App() {
   }
 
   async function removeBikePath(targetPath) {
-    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    const plugin = getBikeTelnetPlugin();
     if (!plugin || typeof plugin.deletePath !== 'function') return;
     setBikeFilesBusy(true);
     try {
@@ -1137,7 +1141,7 @@ export default function App() {
   }
 
   async function runNativeTelnetUninstallAll() {
-    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    const plugin = getBikeTelnetPlugin();
     if (!plugin || typeof plugin.uninstallAll !== 'function') {
       setTelnetAction('uninstall');
       setTelnetOpen(true);
@@ -1166,7 +1170,7 @@ export default function App() {
   }
 
   async function runNativeTelnetRepair8080() {
-    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    const plugin = getBikeTelnetPlugin();
     if (!plugin || typeof plugin.repair8080 !== 'function') {
       setTelnetAction('update');
       setTelnetOpen(true);
@@ -1201,7 +1205,7 @@ export default function App() {
   }
 
   async function runNativeTelnetSystemUpdate() {
-    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    const plugin = getBikeTelnetPlugin();
     if (!plugin || typeof plugin.installSmartSystem !== 'function') {
       setTelnetAction('update');
       setTelnetOpen(true);
@@ -1334,7 +1338,7 @@ export default function App() {
     try {
       const isFactory = themeId.startsWith('factory_');
       const ep = isFactory ? '/sys?do=factory' : `/set?theme=${encodeURIComponent(themeId)}`;
-      const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+      const plugin = getBikeTelnetPlugin();
       if (isNativeApp && target === 'bike' && plugin && typeof plugin.setTheme === 'function') {
         const { host, port } = parseBikeEndpoint(installBaseUrl);
         logLine(`→ Native setTheme(${themeId}) -> ${host}:${port} (fallback :23)`);
