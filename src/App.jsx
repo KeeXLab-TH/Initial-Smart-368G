@@ -369,7 +369,7 @@ export default function App() {
     return true;
   }
 
-  async function refreshState(force = false) {
+  async function refreshState(force = false, silent = false) {
     // Skip relative /state fetch on GitHub Pages in mock mode (no bike server there)
     if (!force && target === 'mock' && typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
       setConnOk(false);
@@ -380,7 +380,7 @@ export default function App() {
     try {
       const st = await (await fetch(`${base}/state`, { cache: 'no-store' })).text();
       if (!applyParsedStateText(st)) throw new Error('Invalid /state response');
-      notify('อัปเดตสถานะรถเรียบร้อย');
+      if (!silent) notify('อัปเดตสถานะรถเรียบร้อย');
     } catch {
       setConnOk(false);
       setZtWifi({ checked: true, ok: false, label: 'ยังไม่ได้ต่อ Wi-Fi ZT_*' });
@@ -590,12 +590,19 @@ export default function App() {
     })();
 
     const onVis = () => {
-      if (document.visibilityState === 'visible') runOtaCheck(false);
+      if (document.visibilityState === 'visible') {
+        runOtaCheck(false);
+        refreshState(true, true);
+      }
     };
     document.addEventListener('visibilitychange', onVis);
+    const pollId = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshState(true, true);
+    }, 5000);
     return () => {
       alive = false;
       document.removeEventListener('visibilitychange', onVis);
+      clearInterval(pollId);
     };
   }, []);
 
