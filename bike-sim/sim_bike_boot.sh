@@ -87,3 +87,8 @@ echo "  Real Telnet   : 127.0.0.1:2323"
 echo "  DVR_Server    : /tmp/DVR_Server (active)"
 echo "  ARM64 Daemon  : qemu-aarch64 /etc/zt/smart_camd (running)"
 echo "======================================================"
+if [ "$1" = "--keep-alive" ]; then
+  echo "[SIM] Keeping WSL2 simulator alive (press Ctrl+C or run Stop-Bike-Simulator.bat to stop)..."
+  trap 'pkill -f sim_dvr_server.py 2>/dev/null; pkill -f sim_panel.py 2>/dev/null; pkill -f sim_inetd.py 2>/dev/null; pkill -f smart_camd 2>/dev/null; exit 0' INT TERM
+  while true; do sleep 30; done
+fi
