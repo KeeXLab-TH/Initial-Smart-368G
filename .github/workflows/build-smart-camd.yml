@@ -1,0 +1,39 @@
+name: Build smart_camd (ARM64 Linux)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'smart-cam/**'
+      - '.github/workflows/build-smart-camd.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM64 cross-compiler
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+      - name: Compile static ARM64 smart_camd
+        run: |
+          aarch64-linux-gnu-gcc -O2 -Wall -Wextra -static -s -o smart-cam/smart_camd smart-cam/smart_camd.c
+          file smart-cam/smart_camd
+          ls -lh smart-cam/smart_camd
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart_camd-aarch64
+          path: smart-cam/smart_camd
+      - name: Publish to smart-camd release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: smart-camd-latest
+          name: smart_camd (ARM64 Linux)
+          body: Standalone turn-signal rear camera daemon for Zontes 368G (aarch64 static binary).
+          files: smart-cam/smart_camd
