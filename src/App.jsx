@@ -1333,23 +1333,24 @@ export default function App() {
     ].join('\n');
   }, [telnetAction, telnetHost, telnetUser, telnetPass, themeId]);
 
-  async function installActiveTheme() {
+  async function installActiveTheme(overrideId) {
+    const id = typeof overrideId === 'string' && overrideId ? overrideId : themeId;
     setInstallBusy(true);
     try {
-      const isFactory = themeId.startsWith('factory_');
-      const ep = isFactory ? '/sys?do=factory' : `/set?theme=${encodeURIComponent(themeId)}`;
+      const isFactory = id.startsWith('factory_');
+      const ep = isFactory ? '/sys?do=factory' : `/set?theme=${encodeURIComponent(id)}`;
       const plugin = getBikeTelnetPlugin();
       if (isNativeApp && target === 'bike' && plugin && typeof plugin.setTheme === 'function') {
         const { host, port } = parseBikeEndpoint(installBaseUrl);
-        logLine(`→ Native setTheme(${themeId}) -> ${host}:${port} (fallback :23)`);
-        const res = await plugin.setTheme({ host, httpPort: port, telnetPort: 23, theme: themeId });
+        logLine(`→ Native setTheme(${id}) -> ${host}:${port} (fallback :23)`);
+        const res = await plugin.setTheme({ host, httpPort: port, telnetPort: 23, theme: id });
         logLine(`← OK via ${res?.via || 'native'}: ${res?.text || 'OK'}`);
-        setActiveBikeTheme(themeId);
+        setActiveBikeTheme(id);
         if (isFactory) setBikeSys((p) => ({ ...p, factory: true }));
         else setBikeSys((p) => ({ ...p, factory: false }));
         notify(isFactory
           ? `สลับกลับจอโรงงานแล้ว (${res?.via || 'OK'})`
-          : `เปลี่ยนธีมเป็น ${THEME_LABELS[themeId] || themeId} สำเร็จ (${res?.via || 'OK'})`);
+          : `เปลี่ยนธีมเป็น ${THEME_LABELS[id] || id} สำเร็จ (${res?.via || 'OK'})`);
         await refreshState(true, true);
       } else {
         logLine(`→ POST ${installBaseUrl || '(proxy)'}${ep}`);
@@ -1362,17 +1363,32 @@ export default function App() {
           setInstallBusy(false);
           return;
         }
-        setActiveBikeTheme(themeId);
-        notify(isFactory ? 'สลับกลับไปใช้จอโรงงาน Zontes OEM แล้ว' : `เปลี่ยนธีมเป็น ${THEME_LABELS[themeId] || themeId} แล้ว`);
+        setActiveBikeTheme(id);
+        notify(isFactory ? 'สลับกลับไปใช้จอโรงงาน Zontes OEM แล้ว' : `เปลี่ยนธีมเป็น ${THEME_LABELS[id] || id} แล้ว`);
         await refreshState(true, true);
       }
     } catch (e) {
       const msg = String(e?.message || e);
-      recordAppError(`installActiveTheme(${themeId})`, msg);
+      recordAppError(`installActiveTheme(${id})`, msg);
       logLine(`✕ Error: ${msg}`);
       notify(`เปลี่ยนธีมไม่สำเร็จ: ${msg}`, 'warn');
     }
     setInstallBusy(false);
+  }
+
+  function openInstallThemePopup(id) {
+    const tid = id || themeId;
+    setThemeId(tid);
+    const isFactory = tid.startsWith('factory_');
+    setPopup({
+      title: isFactory ? 'สลับกลับจอโรงงาน?' : `ยืนยันเปลี่ยนธีมเป็น ${THEME_LABELS[tid] || tid}?`,
+      body: isFactory
+        ? `ระบบจะสลับรถกลับไปใช้หน้าจอโรงงานเดิม (${bikeIp}) · มีผลเมื่อรถจอดนิ่ง`
+        : `ระบบจะเปลี่ยนธีมบนรถ (${bikeIp}) เป็น ${THEME_LABELS[tid] || tid} ทันที · หน้าจอรถจะเปลี่ยนเมื่อรถจอดนิ่ง`,
+      kind: isFactory ? 'orange' : 'blue',
+      confirmText: isFactory ? 'ยืนยันคืนจอโรงงาน' : 'ยืนยันติดตั้ง',
+      onConfirm: () => { setPopup(null); installActiveTheme(tid); },
+    });
   }
 
   async function exportAndUploadBg(uploadNow) {
@@ -1711,7 +1727,7 @@ export default function App() {
                     </div>
                     <div className="tcard-actions">
                       <button className="btn btn-navy" onClick={() => navigate(`/emulator/${id}`, id)}>จำลองจอ</button>
-                      <button className="btn btn-blue" onClick={() => navigate('/install', id)}>ติดตั้ง</button>
+                      <button className="btn btn-blue" disabled={installBusy} onClick={() => openInstallThemePopup(id)}>ติดตั้ง</button>
                     </div>
                   </div>
                 </div>
@@ -1731,7 +1747,7 @@ export default function App() {
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn" onClick={() => navigate('/themes')}>← คลังธีม</button>
-              <button className="btn btn-orange" onClick={() => navigate('/install', themeId)}>ไปหน้าติดตั้งธีมนี้</button>
+              <button className="btn btn-orange" disabled={installBusy} onClick={() => openInstallThemePopup(themeId)}>ติดตั้งธีมนี้ลงรถ</button>
             </div>
           </div>
 
