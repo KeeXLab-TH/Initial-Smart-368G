@@ -59,6 +59,8 @@ EOF
 pkill -f "sim_dvr_server.py" 2>/dev/null || true
 pkill -f "sim_panel.py" 2>/dev/null || true
 pkill -f "sim_inetd.py" 2>/dev/null || true
+pkill -f "vnc_bridge.py" 2>/dev/null || true
+pkill -f "usr/bin/Launcher" 2>/dev/null || true
 pkill -f "smart_camd" 2>/dev/null || true
 sleep 0.3
 
@@ -72,11 +74,20 @@ nohup setsid python3 "$REPO/bike-sim/sim_panel.py" </dev/null >/tmp/sim_panel_st
 nohup setsid python3 "$REPO/bike-sim/sim_inetd.py" </dev/null >/tmp/sim_inetd_stdout.log 2>&1 &
 
 # Start REAL ARM64 smart_camd binary under qemu-aarch64!
-sleep 0.5
+sleep 0.4
 nohup setsid qemu-aarch64 "$ZT/smart_camd" </dev/null >/tmp/sim_camd_stdout.log 2>&1 &
 
-sleep 0.8
-ss -ltn 2>/dev/null | grep -E ':(8080|8088|2323)' || true
+# Start 100% REAL Zontes 368G /usr/bin/Launcher (if rootfs extracted) + VNC->MJPEG bridge (:8089)
+if [ -x /opt/zontes_rootfs/usr/bin/Launcher ]; then
+  echo "[SIM] Booting 100% REAL Zontes 368G /usr/bin/Launcher (ARM64 QEMU VNC :5900 -> :8089)..."
+  tr -d '\r' < "$REPO/bike-sim/run_real_launcher.sh" > /tmp/run_real_launcher.sh
+  chmod +x /tmp/run_real_launcher.sh
+  nohup setsid /tmp/run_real_launcher.sh </dev/null >/tmp/real_launcher.log 2>&1 &
+  nohup setsid python3 "$REPO/bike-sim/vnc_bridge.py" </dev/null >/tmp/vnc_bridge.log 2>&1 &
+fi
+
+sleep 1.2
+ss -ltn 2>/dev/null | grep -E ':(8080|8088|8089|5900|2323)' || true
 
 sleep 0.5
 echo "======================================================"

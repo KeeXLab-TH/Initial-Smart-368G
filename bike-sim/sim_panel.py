@@ -205,17 +205,20 @@ pre{background:#020617;border:1px solid #1e293b;border-radius:10px;padding:8px;f
   <div class="top">
     <div>
       <h1>Zontes 368G · Full Bike OS &amp; 1280×720 TFT Simulator (ARM64 Linux)</h1>
-      <div class="sub">Real <code>/etc/zt/web.sh</code> (:8080) · Real PTY Telnet (:2323) · Real <code>/tmp/DVR_Server</code> · Real ARM64 <code>smart_camd</code> (QEMU)</div>
+      <div class="sub">100% Real <code>/usr/bin/Launcher</code> (QEMU VNC :5900) · Real <code>/etc/zt/web.sh</code> (:8080) · Real PTY Telnet (:2323) · Real ARM64 <code>smart_camd</code></div>
     </div>
-    <div style="display:flex;gap:8px;align-items:center">
-      <span style="font-size:13px;color:#94a3b8">สถานะ: <b id="pwr-lbl" style="color:#38bdf8">ON</b> · ธีม: <b id="theme-lbl" style="color:#fff">-</b></span>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button id="vm-sim" class="ok" onclick="setViewMode('sim')">⚡ จอ TFT 1280×720 (80 ธีม + กล้อง + Settings)</button>
+      <button id="vm-real" onclick="setViewMode('real')">🏍 Real /usr/bin/Launcher (VNC :5900)</button>
+      <span style="font-size:13px;color:#94a3b8">ธีม: <b id="theme-lbl" style="color:#fff">-</b></span>
       <span id="cam-badge" class="badge cam-off">DVR: CLOSED</span>
     </div>
   </div>
 
   <div class="tft-shell">
     <div class="tft-wrap">
-      <canvas id="tft" width="1280" height="720"></canvas>
+      <img id="real-tft" src="http://127.0.0.1:8089/stream.mjpg" style="width:100%;height:100%;display:none;object-fit:contain;cursor:pointer" onclick="clickRealTft(event)" alt="Real Zontes 368G /usr/bin/Launcher">
+      <canvas id="tft" width="1280" height="720" style="display:block"></canvas>
     </div>
   </div>
 
@@ -288,15 +291,17 @@ let imgCache = new Map();
 let state = { power: 'on', screen: 'ride', boot_step: '', boot_pct: 100, theme: 'bighex', name: 'Thanapoom', tagline: 'Excellent of Mechatronics', turn: 'off', blink: false, spd: 68, rpm: 5200, fuel_b: 4, batt: 13.8, mode: 'T', cam_mode: 'frame', dvr: { open: '0', cam: '1', last_hex: '' } };
 let demoOn = false, demoT = 0;
 
-// Handlebar Joystick & Zontes 368G Settings Menu state
+// Handlebar Joystick & Zontes 368G OEM Settings Menu (matches real /usr/bin/Launcher /res/Other/dark/set/)
 const MENU_ITEMS = [
-  { id: 'theme',   title: '1. ธีมหน้าจอ (Theme Select)',      sub: () => state.theme || 'bighex' },
-  { id: 'mode',    title: '2. โหมดขับขี่ (Riding Mode)',       sub: () => state.mode === 'S' ? 'SPORT' : 'TOUR' },
-  { id: 'cam',     title: '3. กล้องหลังไฟเลี้ยว (Rear Cam)',   sub: () => state.cam_mode === 'full' ? 'เต็มจอ (FULL)' : 'กรอบกลาง (FRAME)' },
-  { id: 'wifi',    title: '4. Wi-Fi & Web API (8080)',         sub: () => 'ZT_e08f210987be_3 · 192.168.3.1:8080' },
-  { id: 'factory', title: '5. สลับหน้าจอโรงงาน (Factory)',     sub: () => state.screen === 'factory' ? 'FACTORY ON' : 'CUSTOM THEME' },
-  { id: 'sys',     title: '6. ข้อมูลระบบรถ (System Info)',     sub: () => 'kunos 4.9.170 aarch64 · ZT-FR5X-24XG' },
-  { id: 'reboot',  title: '7. รีบูตหน้าจอรถ (Reboot TFT)',     sub: () => 'เล่นอนิเมชั่นบูต 51 เฟรมใหม่' },
+  { id: 'theme',   title: 'Theme (ธีมหน้าจอ · 80 ธีม + โรงงาน)',   sub: () => state.theme || 'bighex' },
+  { id: 'dvrprev', title: 'DVR Preview (เปิดดูกล้องหลังสด)',        sub: () => state.dvr?.open === '1' ? 'LIVE OPEN' : (state.cam_mode === 'full' ? 'FULL' : 'FRAME') },
+  { id: 'cam',     title: 'DVR Settings (โหมดกรอบกล้องไฟเลี้ยว)',  sub: () => state.cam_mode === 'full' ? 'เต็มจอ (FULL)' : 'กรอบกลาง (FRAME)' },
+  { id: 'tire',    title: 'TPMS / Tire (แรงดันลมยาง & อุณหภูมิ)',  sub: () => 'F 34.7 psi (35°C) · R 35.1 psi (38°C)' },
+  { id: 'unit',    title: 'Unit & Mode (หน่วยความเร็ว / โหมดขับขี่)', sub: () => `km/h · psi · ${state.mode === 'S' ? 'SPORT' : 'TOUR'}` },
+  { id: 'wifi',    title: 'Interconnection / Wi-Fi (ZT_* :8080)',   sub: () => 'ZT_e08f210987be_3 · 192.168.3.1' },
+  { id: 'factory', title: 'Display Mode (สลับจอโรงงาน / ธีมแต่ง)',  sub: () => state.screen === 'factory' ? 'FACTORY OEM' : 'CUSTOM THEME' },
+  { id: 'sys',     title: 'System & Time (ข้อมูลระบบ / นาฬิกา)',    sub: () => 'kunos 4.9.170 aarch64 · ZT-FR5X-24XG' },
+  { id: 'reboot',  title: 'Reboot TFT (รีบูตจอ · บูตแท้ 51 เฟรม)',  sub: () => '/etc/input/0..50.jpg' },
 ];
 let menuOpen = false;
 let menuIdx = 0;
@@ -304,7 +309,29 @@ let subMenu = null; // null | 'theme' | 'wifi' | 'sys'
 let themeCursor = 0;
 let lang = 'TH';
 
+let viewMode = 'sim'; // 'sim' (80-theme + 51-frame boot + Zontes Settings) | 'real' (/usr/bin/Launcher VNC)
+
+function setViewMode(m) {
+  viewMode = m;
+  document.getElementById('real-tft').style.display = m === 'real' ? 'block' : 'none';
+  document.getElementById('tft').style.display = m === 'sim' ? 'block' : 'none';
+  document.getElementById('vm-sim').className = m === 'sim' ? 'ok' : '';
+  document.getElementById('vm-real').className = m === 'real' ? 'on' : '';
+}
+
+function clickRealTft(ev) {
+  const rect = ev.target.getBoundingClientRect();
+  const x = Math.round(((ev.clientX - rect.left) / rect.width) * 1280);
+  const y = Math.round(((ev.clientY - rect.top) / rect.height) * 720);
+  fetch(`http://127.0.0.1:8089/click?x=${x}&y=${y}`, { method: 'POST' }).catch(() => {});
+}
+
 function joy(dir) {
+  if (viewMode === 'real') {
+    const symMap = { up: 0xff52, down: 0xff54, left: 0xff51, right: 0xff53, set: 0xff0d, back: 0xff1b };
+    if (symMap[dir]) fetch(`http://127.0.0.1:8089/key?sym=${symMap[dir]}`, { method: 'POST' }).catch(() => {});
+    return;
+  }
   if (state.power === 'off') {
     if (dir === 'set') sendAction('key_on');
     return;
@@ -357,8 +384,13 @@ function joy(dir) {
     if (item.id === 'theme') {
       subMenu = 'theme';
       themeCursor = Math.max(0, allThemeKeys.indexOf(state.theme));
-    } else if (item.id === 'mode') {
+    } else if (item.id === 'dvrprev') {
+      menuOpen = false;
+      setTurn(state.turn === 'off' ? 'left' : 'off');
+    } else if (item.id === 'unit') {
       setMode(state.mode === 'T' ? 'S' : 'T');
+    } else if (item.id === 'tire') {
+      subMenu = 'sys';
     } else if (item.id === 'cam') {
       setCamMode(state.cam_mode === 'frame' ? 'full' : 'frame');
     } else if (item.id === 'wifi') {
@@ -449,7 +481,8 @@ async function poll() {
   try {
     const d = await (await fetch('/api/status')).json();
     state = { ...state, ...d };
-    document.getElementById('pwr-lbl').textContent = (d.power || 'on').toUpperCase();
+    const pwrEl = document.getElementById('pwr-lbl');
+    if (pwrEl) pwrEl.textContent = (d.power || 'on').toUpperCase();
     document.getElementById('theme-lbl').textContent = d.theme || 'bighex';
     const sel = document.getElementById('theme-sel');
     if (sel.value !== d.theme && d.theme) sel.value = d.theme;
@@ -606,19 +639,19 @@ function drawSettingsOverlay() {
     });
   } else {
     MENU_ITEMS.forEach((it, i) => {
-      const y = 108 + i * 80;
+      const y = 96 + i * 67;
       const sel = i === menuIdx;
       ctx.fillStyle = sel ? 'rgba(2, 132, 199, 0.35)' : 'rgba(15, 23, 42, 0.72)';
       ctx.strokeStyle = sel ? '#38bdf8' : '#1e293b';
       ctx.lineWidth = sel ? 3 : 1;
-      ctx.beginPath(); ctx.roundRect(80, y, 1120, 68, 16); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.roundRect(72, y, 1136, 58, 14); ctx.fill(); ctx.stroke();
       ctx.fillStyle = sel ? '#ffffff' : '#cbd5e1';
-      ctx.font = sel ? '800 24px system-ui' : '600 22px system-ui';
-      ctx.fillText(it.title, 112, y + 42);
+      ctx.font = sel ? '800 22px system-ui' : '600 20px system-ui';
+      ctx.fillText(it.title, 102, y + 36);
       ctx.fillStyle = sel ? '#7dd3fc' : '#64748b';
-      ctx.font = '600 20px system-ui';
+      ctx.font = '600 18px system-ui';
       ctx.textAlign = 'right';
-      ctx.fillText(it.sub() + (sel ? '  ▶' : ''), 1168, y + 42);
+      ctx.fillText(it.sub() + (sel ? '  ▶' : ''), 1178, y + 36);
       ctx.textAlign = 'left';
     });
   }

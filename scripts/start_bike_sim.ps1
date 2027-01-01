@@ -11,7 +11,7 @@ param(
 )
 
 if ($Stop) {
-  wsl -d Ubuntu -u root -- bash -c "pkill -f sim_dvr_server.py 2>/dev/null; pkill -f sim_panel.py 2>/dev/null; pkill -f sim_inetd.py 2>/dev/null; pkill -f smart_camd 2>/dev/null; pkill -f sim_bike_boot.sh 2>/dev/null; echo '[SIM] Stopped.'"
+  wsl -d Ubuntu -u root -- bash -c "pkill -f sim_dvr_server.py 2>/dev/null; pkill -f sim_panel.py 2>/dev/null; pkill -f sim_inetd.py 2>/dev/null; pkill -f vnc_bridge.py 2>/dev/null; pkill -f 'usr/bin/Launcher' 2>/dev/null; pkill -f smart_camd 2>/dev/null; pkill -f sim_bike_boot.sh 2>/dev/null; echo '[SIM] Stopped.'"
   exit 0
 }
 
