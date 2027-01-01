@@ -185,6 +185,7 @@ export default function App() {
     { id: 'verify', title: 'ยืนยันหลังติดตั้ง', detail: 'รีเช็ก /state ให้มั่นใจว่ารถไม่ค้าง', status: 'idle' },
   ]);
   const [telnetOpen, setTelnetOpen] = useState(false);
+  const [telnetAction, setTelnetAction] = useState('install'); // 'install' | 'update' | 'uninstall'
   const [telnetHost, setTelnetHost] = useState('192.168.3.1');
   const [telnetUser, setTelnetUser] = useState('root');
   const [telnetPass, setTelnetPass] = useState('');
@@ -944,24 +945,63 @@ export default function App() {
     }
   }
 
-  const telnetScript = [
-    `# 1) เชื่อมต่อ Telnet รถ Zontes 368G`,
-    `telnet ${telnetHost || '192.168.3.1'} 23`,
-    `# User: ${telnetUser || 'root'}  Pass: ${telnetPass ? '********' : '<รหัสผ่าน>'}`,
-    ``,
-    `# 2) เช็กพื้นที่ว่าง & สำรองระบบเดิม (กันพัง)`,
-    `df -h /etc/zt`,
-    `tar -czf /tmp/zt_backup.tar.gz /etc/zt`,
-    ``,
-    `# 3) เช็กตัวกันพัง (Watchdog)`,
-    `ls -l /etc/zt/zt_start.sh /tmp/zt_ok`,
-    ``,
-    `# 4) สั่งติดตั้งธีม ${themeId} ผ่านพอร์ต 8080`,
-    `curl -X POST "http://127.0.0.1:8080/set?theme=${themeId}"`,
-    ``,
-    `# 5) หากหน้าจอมีปัญหา (Rollback กลับจอโรงงาน)`,
-    `curl -X POST "http://127.0.0.1:8080/sys?do=factory"`,
-  ].join('\n');
+  const telnetScript = useMemo(() => {
+    const hdr = [
+      `# เชื่อมต่อ Telnet รถ Zontes 368G (${telnetHost || '192.168.3.1'}:23)`,
+      `telnet ${telnetHost || '192.168.3.1'} 23`,
+      `# Login: ${telnetUser || 'root'}${telnetPass ? ' (password: ********)' : ' (ไม่ต้องใส่รหัสผ่าน)'}`,
+      ``,
+    ];
+    if (telnetAction === 'uninstall') {
+      return [
+        ...hdr,
+        `# 1) ตรวจสอบสคริปต์ถอนการติดตั้งบนรถ`,
+        `[ -f /etc/zt/uninstall.sh ] && echo YES || echo NO`,
+        ``,
+        `# 2) ตรวจและคืนค่ากล้องโรงงาน (Keyflip / Low-lag)`,
+        `echo ZT_KF_AT=$(cat /etc/zt/kflip_at 2>/dev/null)=`,
+        `[ -d /etc/zt_keep/cam_orig ] || [ "$(md5sum /usr/lib/libsdk_camera.so 2>/dev/null | cut -d' ' -f1)" = ec3afe86bf231ea2a6b532a350f3f350 ] && echo YES || echo NO`,
+        ``,
+        `# 3) ถอนการติดตั้งระบบทั้งหมด & ล้างไฟล์ชั่วคราว`,
+        `sync; sh /etc/zt/uninstall.sh wipe; rm -rf /etc/zt_keep; sync`,
+        ``,
+        `# หรือสลับกลับจอโรงงานชั่วคราวผ่านพอร์ต 8080`,
+        `curl -X POST "http://127.0.0.1:8080/sys?do=factory"`,
+      ].join('\n');
+    }
+    if (telnetAction === 'update') {
+      return [
+        ...hdr,
+        `# 1) ตรวจสอบเวอร์ชัน & พื้นที่บน /etc/zt`,
+        `head -n 1 /etc/zt/www/zt_ver.txt 2>/dev/null | cut -d' ' -f1`,
+        `df -k /etc/zt | tail -n 1 | tr -s ' ' | cut -d' ' -f4`,
+        ``,
+        `# 2) อัปเดตแพ็กเกจภาพธีม (zt_pu.tar) และหน้าเว็บ (zt_wu.tar)`,
+        `tar xf /tmp/zt_pu.tar -C /etc/zt && echo ZT_PU_2`,
+        `mkdir -p /tmp/zt_wn && tar xf /tmp/zt_wu.tar -C /tmp/zt_wn && cp /tmp/zt_wn/www/* /etc/zt/www/ && echo ZT_CP_2`,
+        ``,
+        `# 3) อัปเดตไลบรารีจอ zt_a2.so & zt_theme.so และรีสตาร์ทเว็บ`,
+        `mv /etc/zt/zt_a2.so.new /etc/zt/zt_a2.so && cp /etc/zt/zt_a2.so /etc/zt/zt_theme.so.new && mv /etc/zt/zt_theme.so.new /etc/zt/zt_theme.so && echo 0 > /etc/zt/bootfail && sync && echo ZT_SU_2`,
+        `sh /etc/zt/web_start.sh; curl -X POST "http://127.0.0.1:8080/set?theme=${themeId}"`,
+      ].join('\n');
+    }
+    return [
+      ...hdr,
+      `# 1) ตรวจสอบรุ่นจอ, Watchdog และพื้นที่บน /etc/zt`,
+      `head -n 1 /sys/class/graphics/fb0/modes 2>/dev/null`,
+      `[ -f /etc/zt/zt_start.sh ] && grep -q zt_start.sh /etc/qtenv.sh && echo YES || echo NO`,
+      `df -k /etc/zt | tail -n 1 | tr -s ' ' | cut -d' ' -f4`,
+      ``,
+      `# 2) เปิดใช้ตัวจอ (zt_a2.so + zt_theme.so + /etc/zt/enable)`,
+      `mv /etc/zt/zt_a2.so.new /etc/zt/zt_a2.so && cp /etc/zt/zt_a2.so /etc/zt/zt_theme.so.new && mv /etc/zt/zt_theme.so.new /etc/zt/zt_theme.so && echo 0 > /etc/zt/bootfail && touch /etc/zt/enable && sync && echo ZT_EN_2`,
+      ``,
+      `# 3) ติดตั้งคลังธีม & ฟอนต์ (zt_pics.tar) พร้อมรักษาธีม mine1..3`,
+      `mkdir -p /tmp/zt_pn && tar xf /tmp/zt_pics.tar -C /tmp/zt_pn && cp -r /tmp/zt_pn/th /tmp/zt_pn/fonts /etc/zt/ && echo ZT_PIC_2`,
+      ``,
+      `# 4) ติดตั้งหน้าเว็บ (zt_web.tar) และรีบูตจอรถ`,
+      `tar xf /tmp/zt_web.tar -C /etc/zt && sync; reboot`,
+    ].join('\n');
+  }, [telnetAction, telnetHost, telnetUser, telnetPass, themeId]);
 
   async function installActiveTheme() {
     setInstallBusy(true);
@@ -1599,22 +1639,25 @@ export default function App() {
                 <div className="ov-row"><span>บูตล้ม (bootfail)</span><b>{connOk ? (bikeSys.faults?.length ? `${bikeSys.faults.length} ครั้ง` : '0 (ปกติ)') : '—'}</b></div>
                 <div className="ov-row"><span>สัญญาณชีพ (Heartbeat)</span><b>{connOk ? `${bikeSys.hb}${bikeSys.drawage !== null ? ` (${bikeSys.drawage}s)` : ''}` : '—'}</b></div>
               </div>
-              <div className="grid2" style={{ marginTop: 10 }}>
+              <div className="grid3" style={{ marginTop: 10 }}>
                 <button className="btn btn-blue" disabled={installBusy || !bikeReady} onClick={runGuidedSystemInstall}>
                   ติดตั้งธีม
+                </button>
+                <button className="btn" onClick={() => { setTelnetAction('update'); setTelnetOpen(true); }}>
+                  อัปเดตธีม
                 </button>
                 <button
                   className="btn btn-orange"
                   disabled={installBusy || !bikeReady}
                   onClick={() => setPopup({
                     title: 'ถอนการติดตั้งและคืนจอเดิม?',
-                    body: 'ระบบจะสลับกลับไปใช้หน้าจอโรงงานเดิมทันที (POST /sys?do=factory) สามารถกลับมาเปิดธีมใหม่ได้ทุกเมื่อ',
+                    body: 'ระบบจะสลับกลับไปใช้หน้าจอโรงงานเดิมทันที (POST /sys?do=factory) หรือดูคำสั่งถอนระบบเต็มรูปแบบใน Telnet',
                     kind: 'orange',
                     confirmText: 'ยืนยันคืนจอเดิม',
                     onConfirm: () => { setPopup(null); triggerSafeRollback(); },
                   })}
                 >
-                  ถอนการติดตั้ง คืนจอเดิม
+                  ถอนการติดตั้ง
                 </button>
               </div>
             </section>
@@ -2275,9 +2318,20 @@ export default function App() {
               {Ico.wrench}
             </div>
             <h3>เชื่อมต่อ Telnet รถ (192.168.3.1:23)</h3>
-            <p style={{ marginBottom: 14 }}>
-              กรอกข้อมูล Telnet เพื่อสร้างคำสั่งติดตั้ง + สำรองระบบอัตโนมัติ (แอป iOS / เบราว์เซอร์ไม่เปิด raw TCP Telnet โดยตรง แนะนำใช้ปุ่มติดตั้งพอร์ต 8080 หรือคัดลอกคำสั่งไปรันใน Termius / iSH)
+            <p style={{ marginBottom: 10 }}>
+              เลือกชุดคำสั่งจริงตามขั้นตอนที่จับได้จากรถ (ติดตั้งระบบ / อัปเดตธีม / ถอนการติดตั้ง) แล้วคัดลอกไปรันหรือกดติดตั้งผ่านพอร์ต 8080
             </p>
+            <div className="installer-modes" style={{ marginBottom: 12 }}>
+              <button type="button" className={`mode-pill ${telnetAction === 'install' ? 'on' : ''}`} onClick={() => setTelnetAction('install')}>
+                ติดตั้งระบบ
+              </button>
+              <button type="button" className={`mode-pill ${telnetAction === 'update' ? 'on' : ''}`} onClick={() => setTelnetAction('update')}>
+                อัปเดตธีม
+              </button>
+              <button type="button" className={`mode-pill ${telnetAction === 'uninstall' ? 'on' : ''}`} onClick={() => setTelnetAction('uninstall')}>
+                ถอนการติดตั้ง
+              </button>
+            </div>
             <div className="telnet-form">
               <div className="grid2">
                 <div className="login-field" style={{ textAlign: 'left', marginBottom: 8 }}>
