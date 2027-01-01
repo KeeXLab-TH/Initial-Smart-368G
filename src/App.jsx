@@ -1020,6 +1020,41 @@ export default function App() {
     setInstallBusy(false);
   }
 
+  async function runNativeTelnetRepair8080() {
+    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    if (!plugin || typeof plugin.repair8080 !== 'function') {
+      setTelnetAction('update');
+      setTelnetOpen(true);
+      notify('กรุณาอัปเดตเป็นแอป iOS v1.4.10 หรือรันคำสั่งบน PC', 'warn');
+      return;
+    }
+    if (installBusy) return;
+    setInstallBusy(true);
+    setInstallState('running');
+    setInstallPct(20);
+    setInstallHeadline('กำลังซ่อมพอร์ต 8080 & ล้างไฟล์ค้างบนรถ...');
+    logLine('\n=== ซ่อมพอร์ต 8080 ผ่าน Native Telnet (:23) ===');
+    try {
+      await plugin.repair8080({ host: '192.168.3.1', telnetPort: 23 });
+      setInstallPct(100);
+      setInstallState('done');
+      setInstallHeadline('ซ่อมพอร์ต 8080 สำเร็จ!');
+      logLine('✓ repair8080 OK');
+      notify('ซ่อมพอร์ต 8080 สำเร็จแล้ว!');
+      await refreshState(true);
+    } catch (e) {
+      const msg = String(e?.message || e);
+      recordAppError('BikeTelnet.repair8080', msg);
+      setInstallState('fail');
+      setInstallHeadline('ซ่อมพอร์ต 8080 ไม่สำเร็จ');
+      setInstallSub(msg);
+      logLine(`✕ repair8080 Error: ${msg}`);
+      notify(`ซ่อมพอร์ต 8080 ไม่สำเร็จ: ${msg}`, 'warn');
+    } finally {
+      setInstallBusy(false);
+    }
+  }
+
   async function runNativeTelnetSystemUpdate() {
     const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
     if (!plugin || typeof plugin.installSmartSystem !== 'function') {
@@ -1806,14 +1841,22 @@ export default function App() {
                   ถอนการติดตั้ง
                 </button>
               </div>
-              <button
-                className="btn btn-navy btn-block"
-                style={{ marginTop: 8 }}
-                disabled={installBusy}
-                onClick={runNativeTelnetSystemUpdate}
-              >
-                อัปเดตเว็บ 8080 &amp; 80 ธีมลงรถ (Telnet :23)
-              </button>
+              <div className="grid2" style={{ marginTop: 8 }}>
+                <button
+                  className="btn btn-navy"
+                  disabled={installBusy}
+                  onClick={runNativeTelnetSystemUpdate}
+                >
+                  อัปเดตเว็บ &amp; 80 ธีม (Telnet)
+                </button>
+                <button
+                  className="btn"
+                  disabled={installBusy}
+                  onClick={runNativeTelnetRepair8080}
+                >
+                  ซ่อม 8080 &amp; ล้างไฟล์ค้าง
+                </button>
+              </div>
             </section>
 
             {/* ===== GUIDED SYSTEM INSTALLER & FAILSAFE PROGRESS ===== */}

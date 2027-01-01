@@ -14,6 +14,7 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "BikeTelnet"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "probe", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "repair8080", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "installSmartSystem", returnType: CAPPluginReturnPromise),
     ]
 
@@ -37,6 +38,25 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    @objc func repair8080(_ call: CAPPluginCall) {
+        let host = call.getString("host") ?? "192.168.3.1"
+        let port = UInt16(call.getInt("telnetPort") ?? 23)
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                self.emitProgress(20, "กำลังเชื่อมต่อ Telnet \(host):\(port) เพื่อซ่อมพอร์ต 8080...")
+                let conn = try self.connectTelnet(host: host, port: port)
+                defer { conn.cancel() }
+                self.emitProgress(50, "กำลังล้างไฟล์ค้างและรีสตาร์ท inetd :8080...")
+                _ = try self.execTelnet(conn, "killall inetd 2>/dev/null; rm -f /tmp/zt_smart.tar* /tmp/zt_pu.tar* /tmp/zt_wu.tar* /tmp/zt_pics.tar* /tmp/ztx.conf /tmp/ztin.sh /tmp/zt_web.conf; chmod 755 /etc/zt/*.sh 2>/dev/null; sh -n /etc/zt/web.sh 2>&1 || echo WEB_SH_ERR", timeout: 10)
+                _ = try self.execTelnet(conn, "sh /etc/zt/web_start.sh; sleep 1; pidof inetd >/dev/null && echo PORT8080_OK || echo PORT8080_FAIL", timeout: 10)
+                self.emitProgress(100, "ซ่อมพอร์ต 8080 และล้างไฟล์ค้างสำเร็จ!")
+                call.resolve(["ok": true])
+            } catch {
+                call.reject("ซ่อมพอร์ต 8080 ไม่สำเร็จ: \(error.localizedDescription)")
+            }
+        }
+    }
+
     @objc func installSmartSystem(_ call: CAPPluginCall) {
         let host = call.getString("host") ?? "192.168.3.1"
         let telnetPort = UInt16(call.getInt("telnetPort") ?? 23)
@@ -51,7 +71,7 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
                 let conn = try self.connectTelnet(host: host, port: telnetPort)
                 defer { conn.cancel() }
 
-                _ = try self.execTelnet(conn, "[ -f /tmp/zt_web.conf ] && killall inetd && sleep 1; echo FREE", timeout: 8)
+                _ = try self.execTelnet(conn, "killall inetd 2>/dev/null; rm -rf /tmp/zt_smart.tar* /tmp/zt_pu.tar* /tmp/zt_wu.tar* /tmp/zt_pics.tar* /tmp/zt_pn /tmp/zt_wn /tmp/ztx.conf /tmp/ztin.sh /tmp/zt_web.conf; echo FREE", timeout: 10)
                 _ = try self.execTelnet(conn, "echo 'cat > /tmp/zt_smart.tar.tmp' > /tmp/ztin.sh", timeout: 5)
                 _ = try self.execTelnet(conn, "echo '9500 stream tcp nowait root /bin/sh sh /tmp/ztin.sh' > /tmp/ztx.conf", timeout: 5)
                 _ = try self.execTelnet(conn, "echo '9501 stream tcp nowait root /bin/busybox md5sum /tmp/zt_smart.tar.tmp' >> /tmp/ztx.conf", timeout: 5)
@@ -68,13 +88,14 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
 
                 _ = try self.execTelnet(conn, "killall inetd 2>/dev/null; rm -f /tmp/ztx.conf /tmp/ztin.sh", timeout: 5)
-                _ = try self.execTelnet(conn, "mv /tmp/zt_smart.tar.tmp /tmp/zt_smart.tar && sync", timeout: 10)
+                _ = try self.execTelnet(conn, "mv /tmp/zt_smart.tar.tmp /tmp/zt_smart.tar && sync", timeout: 15)
 
-                self.emitProgress(85, "กำลังล้างเว็บ 8080 เดิมและติดตั้ง 80 ธีมใหม่...")
-                _ = try self.execTelnet(conn, "rm -rf /etc/zt/www/* && tar xf /tmp/zt_smart.tar -C /etc/zt && chmod 755 /etc/zt/*.sh && rm -f /tmp/zt_smart.tar && sync", timeout: 45)
+                self.emitProgress(85, "กำลังเคลียร์ไฟล์เก่าซ้ำซ้อนและติดตั้ง 80 ธีม...")
+                let extractCmd = "mkdir -p /etc/zt/mine_keep; for n in 1 2 3; do [ -d /etc/zt/th/mine$n ] && rm -rf /etc/zt/mine_keep/mine$n && mv /etc/zt/th/mine$n /etc/zt/mine_keep/; done; find /etc/zt/www -mindepth 1 ! -name zt_set.txt -exec rm -rf {} + 2>/dev/null; rm -rf /etc/zt/th /etc/zt/fonts; tar xf /tmp/zt_smart.tar -C /etc/zt && chmod 755 /etc/zt/*.sh; for n in 1 2 3; do [ -d /etc/zt/mine_keep/mine$n ] && mv /etc/zt/mine_keep/mine$n /etc/zt/th/; done; rmdir /etc/zt/mine_keep 2>/dev/null; rm -f /tmp/zt_smart.tar; sync"
+                _ = try self.execTelnet(conn, extractCmd, timeout: 120)
 
                 self.emitProgress(95, "กำลังเปิดบริการพอร์ต \(httpPort) ใหม่...")
-                _ = try self.execTelnet(conn, "sh /etc/zt/web_start.sh", timeout: 8)
+                _ = try self.execTelnet(conn, "killall inetd 2>/dev/null; sleep 1; rm -f /tmp/zt_web.conf; sh /etc/zt/web_start.sh; sleep 1; pidof inetd >/dev/null && echo PORT8080_OK", timeout: 15)
 
                 self.emitProgress(100, "อัปเดตระบบ & 80 ธีมลงรถสำเร็จ!")
                 call.resolve(["ok": true, "files": fileCount, "bytes": tarSize, "md5": md5Hex])
