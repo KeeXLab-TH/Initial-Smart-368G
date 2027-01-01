@@ -71,11 +71,12 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
                 let conn = try self.connectTelnet(host: host, port: telnetPort)
                 defer { conn.cancel() }
 
-                _ = try self.execTelnet(conn, "killall inetd 2>/dev/null; rm -rf /tmp/zt_smart.tar* /tmp/zt_pu.tar* /tmp/zt_wu.tar* /tmp/zt_pics.tar* /tmp/zt_pn /tmp/zt_wn /tmp/ztx.conf /tmp/ztin.sh /tmp/zt_web.conf; echo FREE", timeout: 10)
+                _ = try self.execTelnet(conn, "killall inetd 2>/dev/null; sleep 1; rm -rf /tmp/zt_smart.tar* /tmp/zt_pu.tar* /tmp/zt_wu.tar* /tmp/zt_pics.tar* /tmp/zt_pn /tmp/zt_wn /tmp/ztx.conf /tmp/ztin.sh /tmp/zt_web.conf; echo FREE", timeout: 12)
                 _ = try self.execTelnet(conn, "echo 'cat > /tmp/zt_smart.tar.tmp' > /tmp/ztin.sh", timeout: 5)
                 _ = try self.execTelnet(conn, "echo '9500 stream tcp nowait root /bin/sh sh /tmp/ztin.sh' > /tmp/ztx.conf", timeout: 5)
                 _ = try self.execTelnet(conn, "echo '9501 stream tcp nowait root /bin/busybox md5sum /tmp/zt_smart.tar.tmp' >> /tmp/ztx.conf", timeout: 5)
-                _ = try self.execTelnet(conn, "/usr/sbin/inetd /tmp/ztx.conf", timeout: 5)
+                let inetOut = try self.execTelnet(conn, "/usr/sbin/inetd /tmp/ztx.conf; sleep 1; netstat -ltn 2>/dev/null | grep 9500 || echo NO_9500", timeout: 8)
+                self.emitProgress(20, "สถานะพอร์ต 9500: \(inetOut.contains("9500") ? "พร้อมรับไฟล์" : inetOut.trimmingCharacters(in: .whitespacesAndNewlines))")
 
                 let mbStr = String(format: "%.1f", Double(tarSize) / 1048576.0)
                 self.emitProgress(25, "กำลังอัปโหลด \(fileCount) ไฟล์ (\(mbStr) MB) ไปยังรถ...")
@@ -207,8 +208,14 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
         return (tmpTar, md5Hex, count, totalBytes)
     }
 
+    private func makeWifiTcpParams() -> NWParameters {
+        let params = NWParameters.tcp
+        params.prohibitedInterfaceTypes = [.cellular]
+        return params
+    }
+
     private func connectTelnet(host: String, port: UInt16) throws -> NWConnection {
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: makeWifiTcpParams())
         let readySem = DispatchSemaphore(value: 0)
         var readyErr: Error?
         conn.stateUpdateHandler = { st in
@@ -279,19 +286,30 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func streamFile(host: String, port: UInt16, fileUrl: URL, totalSize: Int) throws {
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
-        let readySem = DispatchSemaphore(value: 0)
-        var readyErr: Error?
-        conn.stateUpdateHandler = { st in
-            if case .ready = st { readySem.signal() }
-            else if case .failed(let e) = st { readyErr = e; readySem.signal() }
+        var conn: NWConnection?
+        var lastErr: Error?
+        for attempt in 1...3 {
+            let c = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: makeWifiTcpParams())
+            let readySem = DispatchSemaphore(value: 0)
+            var readyErr: Error?
+            var isReady = false
+            c.stateUpdateHandler = { st in
+                if case .ready = st { isReady = true; readySem.signal() }
+                else if case .failed(let e) = st { readyErr = e; readySem.signal() }
+            }
+            c.start(queue: DispatchQueue.global(qos: .userInitiated))
+            let waited = readySem.wait(timeout: .now() + 6)
+            if isReady {
+                conn = c
+                break
+            }
+            lastErr = readyErr ?? (waited == .timedOut ? NSError(domain: "BikeTelnet", code: 6, userInfo: [NSLocalizedDescriptionKey: "timeout connecting \(host):\(port)"]) : nil)
+            c.cancel()
+            if attempt < 3 { Thread.sleep(forTimeInterval: 0.6) }
         }
-        conn.start(queue: DispatchQueue.global(qos: .userInitiated))
-        if readySem.wait(timeout: .now() + 8) == .timedOut {
-            conn.cancel()
-            throw NSError(domain: "BikeTelnet", code: 6, userInfo: [NSLocalizedDescriptionKey: "เชื่อมต่อพอร์ต \(port) ไม่ได้"])
+        guard let conn = conn else {
+            throw NSError(domain: "BikeTelnet", code: 6, userInfo: [NSLocalizedDescriptionKey: "เชื่อมต่อพอร์ต \(port) ไม่ได้ (\(lastErr?.localizedDescription ?? "unknown"))"])
         }
-        if let e = readyErr { conn.cancel(); throw e }
 
         let fh = try FileHandle(forReadingFrom: fileUrl)
         defer { try? fh.close() }
@@ -311,7 +329,7 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func readSmallTcp(host: String, port: UInt16) throws -> String {
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: makeWifiTcpParams())
         let sem = DispatchSemaphore(value: 0)
         var out = Data()
         conn.stateUpdateHandler = { st in
