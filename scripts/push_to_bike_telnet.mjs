@@ -24,6 +24,8 @@ const TELNET_PORT = Number(getArg('--port', '23'));
 const HTTP_PORT = Number(getArg('--http-port', '8080'));
 const DRY_RUN = args.includes('--dry-run');
 const REPAIR_ONLY = args.includes('--repair');
+const CHECK_ONLY = args.includes('--check');
+const NO_REBOOT = args.includes('--no-reboot');
 
 const ZT_DIR = path.resolve(__dirname, '..', '..', 'zt_work');
 const PUB_TH = path.resolve(__dirname, '..', 'public', 'th');
@@ -114,7 +116,8 @@ function collectFiles() {
 
 function telnetExec(sock, cmd, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
-    const marker = `ZT_DONE_${Math.floor(100000 + Math.random() * 899999)}`;
+    const rnd = Math.floor(100000 + Math.random() * 899999);
+    const marker = `ZT_DONE_${rnd}`;
     let buf = '';
     const tm = setTimeout(() => {
       sock.off('data', onData);
@@ -129,7 +132,8 @@ function telnetExec(sock, cmd, timeoutMs = 15000) {
       }
     };
     sock.on('data', onData);
-    sock.write(`${cmd}; echo ${marker}\n`);
+    // Split marker with "" so telnetd's command echo never matches marker before command completes!
+    sock.write(`${cmd}; echo ZT_D""ONE_${rnd}\n`);
   });
 }
 
@@ -156,6 +160,18 @@ function connectTelnet(host, port) {
 }
 
 async function main() {
+  if (CHECK_ONLY) {
+    console.log(`[CHECK] Connecting to ${HOST}:${TELNET_PORT}...`);
+    const sock = await connectTelnet(HOST, TELNET_PORT);
+    try {
+      const out = await telnetExec(sock, 'echo "=== THEME ==="; cat /etc/zt/theme 2>/dev/null; echo "=== TH COUNT ==="; ls -1 /etc/zt/th 2>/dev/null | wc -l; echo "=== FONTS COUNT ==="; ls -1 /etc/zt/fonts 2>/dev/null | wc -l; echo "=== LAUNCHER ==="; pidof Launcher; grep -c zt_theme.so /proc/$(pidof Launcher | cut -d" " -f1)/maps 2>/dev/null; echo "=== WEB LOG ==="; tail -n 10 /etc/zt/web.log 2>/dev/null; echo "=== THEME LOG ==="; tail -n 15 /tmp/zt_theme.log 2>/dev/null');
+      console.log(out);
+    } finally {
+      sock.end();
+    }
+    return;
+  }
+
   if (REPAIR_ONLY) {
     console.log(`[TELNET] Connecting to ${HOST}:${TELNET_PORT} for 8080 repair...`);
     const sock = await connectTelnet(HOST, TELNET_PORT);
@@ -208,12 +224,18 @@ async function main() {
 
     await telnetExec(sock, 'killall inetd 2>/dev/null; sleep 1; rm -f /tmp/ztx.conf /tmp/ztin.sh');
     await telnetExec(sock, 'mv /tmp/zt_smart.tar.tmp /tmp/zt_smart.tar && sync');
-    console.log(`[INSTALL] Cleaning old duplicates & extracting to /etc/zt...`);
-    await telnetExec(sock, 'mkdir -p /etc/zt/mine_keep; for n in 1 2 3; do [ -d /etc/zt/th/mine$n ] && rm -rf /etc/zt/mine_keep/mine$n && mv /etc/zt/th/mine$n /etc/zt/mine_keep/; done; find /etc/zt/www -mindepth 1 ! -name zt_set.txt -exec rm -rf {} + 2>/dev/null; rm -rf /etc/zt/th /etc/zt/fonts; tar xf /tmp/zt_smart.tar -C /etc/zt && chmod 755 /etc/zt/*.sh; for n in 1 2 3; do [ -d /etc/zt/mine_keep/mine$n ] && mv /etc/zt/mine_keep/mine$n /etc/zt/th/; done; rmdir /etc/zt/mine_keep 2>/dev/null; rm -f /tmp/zt_smart.tar; sync', 120000);
-    await telnetExec(sock, 'killall inetd 2>/dev/null; sleep 1; rm -f /tmp/zt_web.conf; sh /etc/zt/web_start.sh; sleep 1');
+    console.log(`[INSTALL] Cleaning old duplicates & extracting to /etc/zt (waiting for full tar xf)...`);
+    const extOut = await telnetExec(sock, 'mkdir -p /etc/zt/mine_keep; for n in 1 2 3; do [ -d /etc/zt/th/mine$n ] && rm -rf /etc/zt/mine_keep/mine$n && mv /etc/zt/th/mine$n /etc/zt/mine_keep/; done; find /etc/zt/www -mindepth 1 ! -name zt_set.txt -exec rm -rf {} + 2>/dev/null; rm -rf /etc/zt/th /etc/zt/fonts; tar xf /tmp/zt_smart.tar -C /etc/zt && chmod 755 /etc/zt/*.sh && echo TAR_OK || echo TAR_FAIL; for n in 1 2 3; do [ -d /etc/zt/mine_keep/mine$n ] && mv /etc/zt/mine_keep/mine$n /etc/zt/th/; done; rmdir /etc/zt/mine_keep 2>/dev/null; rm -f /tmp/zt_smart.tar; sync; echo "TH_COUNT=$(ls -1 /etc/zt/th 2>/dev/null | wc -l) FONTS_COUNT=$(ls -1 /etc/zt/fonts 2>/dev/null | wc -l)"', 180000);
+    console.log(extOut.split('\n').filter((l) => /TAR_|TH_COUNT/.test(l)).join('\n'));
+    if (!extOut.includes('TAR_OK')) throw new Error('tar xf failed on bike!');
+    await telnetExec(sock, 'killall inetd 2>/dev/null; sleep 1; rm -f /tmp/zt_web.conf; sh /etc/zt/web_start.sh; sleep 1; netstat -ltn 2>/dev/null | grep 8080 || echo NO_8080');
     console.log(`[DONE] Bike updated! Checking http://${HOST}:${HTTP_PORT}/state ...`);
     const stRes = await fetch(`http://${HOST}:${HTTP_PORT}/state`);
     console.log(await stRes.text());
+    if (!NO_REBOOT) {
+      console.log(`[REBOOT] Rebooting bike TFT screen 1x so Launcher loads fresh themes...`);
+      await telnetExec(sock, 'sync; (sleep 1; reboot) </dev/null >/dev/null 2>&1 &', 8000);
+    }
   } finally {
     sock.end();
   }

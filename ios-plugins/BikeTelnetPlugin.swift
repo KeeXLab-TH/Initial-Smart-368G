@@ -313,8 +313,11 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
                 _ = try self.execTelnet(conn, "mv /tmp/zt_smart.tar.tmp /tmp/zt_smart.tar && sync", timeout: 15)
 
                 self.emitProgress(85, "กำลังเคลียร์ไฟล์เก่าซ้ำซ้อนและติดตั้ง 80 ธีม...")
-                let extractCmd = "mkdir -p /etc/zt/mine_keep; for n in 1 2 3; do [ -d /etc/zt/th/mine$n ] && rm -rf /etc/zt/mine_keep/mine$n && mv /etc/zt/th/mine$n /etc/zt/mine_keep/; done; find /etc/zt/www -mindepth 1 ! -name zt_set.txt -exec rm -rf {} + 2>/dev/null; rm -rf /etc/zt/th /etc/zt/fonts; tar xf /tmp/zt_smart.tar -C /etc/zt && chmod 755 /etc/zt/*.sh; for n in 1 2 3; do [ -d /etc/zt/mine_keep/mine$n ] && mv /etc/zt/mine_keep/mine$n /etc/zt/th/; done; rmdir /etc/zt/mine_keep 2>/dev/null; rm -f /tmp/zt_smart.tar; sync"
-                _ = try self.execTelnet(conn, extractCmd, timeout: 120)
+                let extractCmd = "mkdir -p /etc/zt/mine_keep; for n in 1 2 3; do [ -d /etc/zt/th/mine$n ] && rm -rf /etc/zt/mine_keep/mine$n && mv /etc/zt/th/mine$n /etc/zt/mine_keep/; done; find /etc/zt/www -mindepth 1 ! -name zt_set.txt -exec rm -rf {} + 2>/dev/null; rm -rf /etc/zt/th /etc/zt/fonts; tar xf /tmp/zt_smart.tar -C /etc/zt && chmod 755 /etc/zt/*.sh && echo TAR_OK || echo TAR_FAIL; for n in 1 2 3; do [ -d /etc/zt/mine_keep/mine$n ] && mv /etc/zt/mine_keep/mine$n /etc/zt/th/; done; rmdir /etc/zt/mine_keep 2>/dev/null; rm -f /tmp/zt_smart.tar; sync; echo TH_COUNT=$(ls -1 /etc/zt/th 2>/dev/null | wc -l)"
+                let extOut = try self.execTelnet(conn, extractCmd, timeout: 120)
+                if !extOut.contains("TAR_OK") {
+                    throw NSError(domain: "BikeTelnet", code: 7, userInfo: [NSLocalizedDescriptionKey: "แตกไฟล์ธีมไม่สำเร็จบนรถ (TAR_FAIL)"])
+                }
 
                 self.emitProgress(95, "กำลังเปิดบริการพอร์ต \(httpPort) และรีบูตจอรถ 1 ครั้ง...")
                 _ = try self.execTelnet(conn, "killall inetd 2>/dev/null; sleep 1; rm -f /tmp/zt_web.conf; sh /etc/zt/web_start.sh; sleep 1; pidof inetd >/dev/null && echo PORT8080_OK", timeout: 15)
@@ -462,8 +465,10 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func execTelnet(_ conn: NWConnection, _ cmd: String, timeout: TimeInterval) throws -> String {
-        let marker = "ZT_DONE_\(Int.random(in: 100000...999999))"
-        try sendRaw(conn, Data("\(cmd); echo \(marker)\n".utf8))
+        let rnd = Int.random(in: 100000...999999)
+        let marker = "ZT_DONE_\(rnd)"
+        // Split marker with "" so telnetd's command echo ("ZT_D""ONE_...") never falsely triggers readUntil
+        try sendRaw(conn, Data("\(cmd); echo ZT_D\"\"ONE_\(rnd)\n".utf8))
         return try readUntil(conn, match: marker, timeout: timeout)
     }
 
