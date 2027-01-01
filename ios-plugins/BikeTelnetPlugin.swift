@@ -49,7 +49,9 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
                 self.emitProgress(50, "กำลังล้างไฟล์ค้างและรีสตาร์ท inetd :8080...")
                 _ = try self.execTelnet(conn, "killall inetd 2>/dev/null; rm -f /tmp/zt_smart.tar* /tmp/zt_pu.tar* /tmp/zt_wu.tar* /tmp/zt_pics.tar* /tmp/ztx.conf /tmp/ztin.sh /tmp/zt_web.conf; chmod 755 /etc/zt/*.sh 2>/dev/null; sh -n /etc/zt/web.sh 2>&1 || echo WEB_SH_ERR", timeout: 10)
                 _ = try self.execTelnet(conn, "sh /etc/zt/web_start.sh; sleep 1; pidof inetd >/dev/null && echo PORT8080_OK || echo PORT8080_FAIL", timeout: 10)
-                self.emitProgress(100, "ซ่อมพอร์ต 8080 และล้างไฟล์ค้างสำเร็จ!")
+                self.emitProgress(90, "กำลังรีบูตจอรถ 1 ครั้ง...")
+                _ = try? self.execTelnet(conn, "sync; (sleep 1; reboot) </dev/null >/dev/null 2>&1 &", timeout: 5)
+                self.emitProgress(100, "ซ่อมพอร์ต 8080 และสั่งรีบูตจอรถสำเร็จ!")
                 call.resolve(["ok": true])
             } catch {
                 call.reject("ซ่อมพอร์ต 8080 ไม่สำเร็จ: \(error.localizedDescription)")
@@ -95,10 +97,11 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
                 let extractCmd = "mkdir -p /etc/zt/mine_keep; for n in 1 2 3; do [ -d /etc/zt/th/mine$n ] && rm -rf /etc/zt/mine_keep/mine$n && mv /etc/zt/th/mine$n /etc/zt/mine_keep/; done; find /etc/zt/www -mindepth 1 ! -name zt_set.txt -exec rm -rf {} + 2>/dev/null; rm -rf /etc/zt/th /etc/zt/fonts; tar xf /tmp/zt_smart.tar -C /etc/zt && chmod 755 /etc/zt/*.sh; for n in 1 2 3; do [ -d /etc/zt/mine_keep/mine$n ] && mv /etc/zt/mine_keep/mine$n /etc/zt/th/; done; rmdir /etc/zt/mine_keep 2>/dev/null; rm -f /tmp/zt_smart.tar; sync"
                 _ = try self.execTelnet(conn, extractCmd, timeout: 120)
 
-                self.emitProgress(95, "กำลังเปิดบริการพอร์ต \(httpPort) ใหม่...")
+                self.emitProgress(95, "กำลังเปิดบริการพอร์ต \(httpPort) และรีบูตจอรถ 1 ครั้ง...")
                 _ = try self.execTelnet(conn, "killall inetd 2>/dev/null; sleep 1; rm -f /tmp/zt_web.conf; sh /etc/zt/web_start.sh; sleep 1; pidof inetd >/dev/null && echo PORT8080_OK", timeout: 15)
+                _ = try? self.execTelnet(conn, "sync; (sleep 1; reboot) </dev/null >/dev/null 2>&1 &", timeout: 5)
 
-                self.emitProgress(100, "อัปเดตระบบ & 80 ธีมลงรถสำเร็จ!")
+                self.emitProgress(100, "อัปเดตระบบ & 80 ธีมสำเร็จ (กำลังรีบูตจอรถ)!")
                 call.resolve(["ok": true, "files": fileCount, "bytes": tarSize, "md5": md5Hex])
             } catch {
                 call.reject("อัปเดตลงรถไม่สำเร็จ: \(error.localizedDescription)")

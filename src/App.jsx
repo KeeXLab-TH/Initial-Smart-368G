@@ -874,7 +874,7 @@ export default function App() {
         updateStep('conn', 'fail', `เชื่อมต่อ ${labelTarget} ไม่สำเร็จ`);
         setInstallState('fail');
         setInstallHeadline('เชื่อมต่อรถไม่สำเร็จ');
-        setInstallSub('กรุณาต่อ Wi-Fi รถชื่อขึ้นต้น ZT_* หรือสลับเป็น Mock Server เพื่อทดสอบ');
+        setInstallSub(isNativeApp ? 'กรุณาเชื่อมต่อ Wi-Fi รถชื่อขึ้นต้น ZT_* (192.168.3.1)' : 'กรุณาต่อ Wi-Fi รถชื่อขึ้นต้น ZT_* หรือสลับเป็น Mock Server เพื่อทดสอบ');
         logLine(`✕ Step 1 fail: ${e.message}`);
         notify('เชื่อมต่อ Wi-Fi รถไม่สำเร็จ', 'warn');
         setInstallBusy(false);
@@ -1877,9 +1877,11 @@ export default function App() {
                 <button className={`mode-pill ${target === 'bike' ? 'on' : ''}`} onClick={() => setTarget('bike')}>
                   Wi-Fi รถจริง (8080)
                 </button>
-                <button className={`mode-pill ${target === 'mock' ? 'on' : ''}`} onClick={() => setTarget('mock')}>
-                  Mock Server (ทดสอบ)
-                </button>
+                {!isNativeApp && (
+                  <button className={`mode-pill ${target === 'mock' ? 'on' : ''}`} onClick={() => setTarget('mock')}>
+                    Mock Server (ทดสอบ)
+                  </button>
+                )}
                 <button className="mode-pill telnet" onClick={() => setTelnetOpen(true)}>
                   Telnet (192.168.3.1:23)
                 </button>
