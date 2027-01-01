@@ -807,11 +807,12 @@ function startTelnetServer() {
             continue;
           }
           lines.push(`# ${rawLine}`);
+          if (rawLine.length > 150) flushSession();
           pushLog({
             source: 'telnet',
             method: 'TELNET',
             clientIp,
-            url: line.slice(0, 120) || '(enter)',
+            url: line.slice(0, 800) || '(enter)',
             path: '/telnet/cmd',
             query: {},
             headers: {},
