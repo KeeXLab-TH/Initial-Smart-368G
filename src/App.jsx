@@ -190,6 +190,25 @@ export default function App() {
   const [telnetUser, setTelnetUser] = useState('root');
   const [telnetPass, setTelnetPass] = useState('');
   const [showTelnetPw, setShowTelnetPw] = useState(false);
+  const [errorLogs, setErrorLogs] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('izs_error_logs') || '[]'); } catch { return []; }
+  });
+  function recordAppError(context, detail) {
+    const entry = {
+      ts: new Date().toISOString(),
+      ver: hotOta?.currentVersion || APP_BUILTIN_VERSION,
+      page,
+      bikeId: bikeSys?.id || '--',
+      themeId,
+      context,
+      detail: String(detail || ''),
+    };
+    setErrorLogs((prev) => {
+      const next = [entry, ...(Array.isArray(prev) ? prev : [])].slice(0, 50);
+      try { localStorage.setItem('izs_error_logs', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }
   const [installTab, setInstallTab] = useState('setup'); // 'setup' | 'display' | 'help'
   const [screenMode, setScreenMode] = useState('theme'); // 'theme' | 'factory_once' | 'factory_always'
   const [dispLang, setDispLang] = useState('en'); // 'en' | 'th'
@@ -236,9 +255,11 @@ export default function App() {
         notify(successMsg);
         refreshState(true);
       } else {
+        recordAppError(`${method} ${path}`, `HTTP ${r.status}: ${txt}`);
         notify(`ส่งคำสั่งไม่สำเร็จ (HTTP ${r.status})`, 'warn');
       }
     } catch (e) {
+      recordAppError(`${method} ${path}`, e.message);
       setInstallLog(`เชื่อมต่อรถไม่ได้ (${e.message}) — ตรวจว่าต่อ Wi-Fi ZT_* อยู่`);
       notify('ต่อรถไม่ได้ กรุณาเช็ก Wi-Fi ZT_*', 'warn');
     } finally {
@@ -934,11 +955,30 @@ export default function App() {
         });
         logLine(`✓ Step 5 OK (/update): ${resp.trim()}`);
         updateStep('flash', 'done', `อัปโหลด ${pkgFile.name} สำเร็จ 100%`);
+      } else if (themeId.startsWith('factory_')) {
+        setInstallPct(76);
+        const r = await fetch(`${base}/sys?do=factory`, { method: 'POST', cache: 'no-store' });
+        const t = (await r.text()).trim();
+        if (!r.ok) {
+          recordAppError('POST /sys?do=factory', `HTTP ${r.status}: ${t}`);
+          throw new Error(`HTTP ${r.status}: ${t}`);
+        }
+        logLine(`✓ Step 5 OK (/sys?do=factory): ${t}`);
+        setBikeSys((p) => ({ ...p, factory: true }));
+        setActiveBikeTheme(themeId);
+        updateStep('flash', 'done', 'สลับกลับจอโรงงาน (factory) สำเร็จ');
       } else {
         setInstallPct(76);
         const r = await fetch(`${base}/set?theme=${encodeURIComponent(themeId)}`, { method: 'POST', cache: 'no-store' });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const t = (await r.text()).trim();
+        if (!r.ok) {
+          const isNew7 = /^(starship|apexgt|oem|cyberhex|redcarbon|racearc|dragon)$/.test(themeId);
+          const hint = r.status === 400 && isNew7
+            ? `รถ (${st1.id || 'ZT'}) ยังไม่มี 7 ธีมใหม่ใน /etc/zt/web.sh (ต้องอัปเดตแพ็กเกจลงรถก่อน)`
+            : `HTTP ${r.status}${t ? `: ${t}` : ''}`;
+          recordAppError(`POST /set?theme=${themeId}`, `HTTP ${r.status}: ${t} (${hint})`);
+          throw new Error(hint);
+        }
         logLine(`✓ Step 5 OK (/set?theme=${themeId}): ${t}`);
         setActiveBikeTheme(themeId);
         updateStep('flash', 'done', `ติดตั้งธีม ${THEME_LABELS[themeId] || themeId} สำเร็จ`);
@@ -1222,7 +1262,7 @@ export default function App() {
             <img src={`${ASSET_BASE}logo.png`} alt="Initial Zontes SMART" />
             <div>
               <div className="brand-title">Initial <span className="c-blue">Zontes</span> <span className="c-orange">SMART</span></div>
-              <div className="brand-sub">TFT 1280×720 · Rust WebAssembly</div>
+              <div className="brand-sub">TFT 1280×720 · v{hotOta.currentVersion}</div>
             </div>
           </div>
 
@@ -1918,6 +1958,34 @@ export default function App() {
                 <div><h3>บันทึกการทำงาน (Console Log)</h3><p>แสดงผลตอบกลับจริงจาก `/set`, `/bg`, และ `/mine`</p></div>
               </div>
               <div className="log-box">{installLog}</div>
+            </section>
+
+            <section className="step-card full-span">
+              <div className="step-head" style={{ justifyContent: 'space-between', width: '100%' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span className="step-num">ERR</span>
+                  <div>
+                    <h3>ประวัติ Error สำหรับพัฒนาต่อ ({errorLogs.length})</h3>
+                    <p>บันทึกอัตโนมัติเมื่อคำสั่งรถล้มเหลว (v{hotOta.currentVersion})</p>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button className="btn" onClick={() => {
+                    navigator.clipboard?.writeText(JSON.stringify(errorLogs, null, 2));
+                    notify('คัดลอกรายงาน Error แล้ว');
+                  }}>คัดลอก</button>
+                  <button className="btn" onClick={() => {
+                    setErrorLogs([]);
+                    try { localStorage.removeItem('izs_error_logs'); } catch {}
+                    notify('ล้างประวัติ Error แล้ว');
+                  }}>ล้าง</button>
+                </div>
+              </div>
+              <div className="log-box" style={{ maxHeight: 160 }}>
+                {errorLogs.length
+                  ? errorLogs.map((e, idx) => `[${e.ts}] v${e.ver} ${e.bikeId} ${e.context} -> ${e.detail}`).join('\n')
+                  : 'ยังไม่มี Error ที่บันทึกไว้'}
+              </div>
             </section>
           </div>
           )}

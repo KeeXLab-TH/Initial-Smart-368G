@@ -533,7 +533,15 @@ body::before {
 @media (max-width: 760px) {
   .cam-quick-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .cam-quick-bar .btn { min-width: 0; font-size: 11.5px; }
-  .page { max-width: 100vw; overflow-x: hidden; }
+  .page { max-width: 100vw; overflow-x: hidden; padding-bottom: 120px; }
+  .installer-hero, .step-card, .card, .ota-box, .prog-box, .install-grid, .install-grid > *, .step-row, .step-row > * {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+  .ota-box { flex-direction: column; align-items: stretch; gap: 10px; }
+  .installer-top { flex-direction: column; align-items: flex-start; gap: 8px; }
   .stage-top { min-width: 0; }
 }
 .tft-frame {
