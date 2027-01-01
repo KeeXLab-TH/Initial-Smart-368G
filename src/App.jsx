@@ -567,6 +567,34 @@ export default function App() {
     }
   }
 
+  async function triggerManualOtaCheck() {
+    const isNative = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
+    if (!isNative) {
+      notify('บนเว็บเบราว์เซอร์อัปเดตอัตโนมัติตาม GitHub Pages อยู่แล้ว (รีเฟรชหน้าได้เลย)');
+      return;
+    }
+    try {
+      notify('กำลังเช็กอัปเดตแอป (OTA)…');
+      const res = await checkForOtaUpdate();
+      setHotOta((p) => ({ ...p, currentVersion: res.currentVersion || p.currentVersion }));
+      if (res.available && res.manifest) {
+        setHotOta({
+          phase: 'available',
+          version: res.manifest.version,
+          currentVersion: res.currentVersion,
+          pct: 0,
+          notes: res.manifest.notes || 'พบอัปเดต UI และฟีเจอร์ใหม่',
+          bundle: null,
+          manifest: res.manifest,
+        });
+      } else {
+        notify(`แอปเป็นเวอร์ชันล่าสุดแล้ว (v${res.currentVersion})`);
+      }
+    } catch (e) {
+      notify(`เช็กอัปเดตไม่สำเร็จ: ${e?.message || e}`, 'warn');
+    }
+  }
+
   async function applyHotOtaNow() {
     if (!hotOta.bundle) return;
     try {
@@ -2271,6 +2299,9 @@ export default function App() {
                 <div className="kv-row"><span>ตัวกันพัง (zt_start.sh)</span><b>MAXTRY = 3 / OKWAIT = 15s</b></div>
                 <div className="kv-row"><span>รูปแบบพื้นหลัง</span><b>1280×720 RGB565 (1,843,200 B)</b></div>
               </div>
+              <button className="btn btn-blue btn-block" style={{ marginTop: 12 }} onClick={triggerManualOtaCheck}>
+                เช็กอัปเดตแอป (OTA)
+              </button>
               {authUser ? (
                 <button className="btn btn-orange btn-block" style={{ marginTop: 14 }} onClick={() => setPopup({
                   title: 'ออกจากระบบ?',
