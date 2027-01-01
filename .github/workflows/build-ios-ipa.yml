@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   build-ipa:
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'self-hosted') && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-latest' }}
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'github') && 'macos-latest' || fromJSON('["self-hosted","macOS","ARM64"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
