@@ -15,7 +15,7 @@ export const OTA_RELEASE_API_URL =
 export const OTA_MANIFEST_URL =
   'https://github.com/KeeXLab-TH/Initial-Zontes-SMART/releases/download/ota-latest/ota-manifest.json';
 
-export const APP_BUILTIN_VERSION = '1.4.8';
+export const APP_BUILTIN_VERSION = '1.4.9';
 
 function isNative() {
   return typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());

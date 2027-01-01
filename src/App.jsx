@@ -1020,6 +1020,56 @@ export default function App() {
     setInstallBusy(false);
   }
 
+  async function runNativeTelnetSystemUpdate() {
+    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    if (!plugin || typeof plugin.installSmartSystem !== 'function') {
+      setTelnetAction('update');
+      setTelnetOpen(true);
+      notify('บนเว็บเบราว์เซอร์ให้รันคำสั่งบน PC หรืออัปเดตเป็นแอป iOS v1.4.9 เพื่อกดอัปเดตผ่าน Telnet ในแอปได้เลย', 'warn');
+      return;
+    }
+    if (installBusy) return;
+    setInstallBusy(true);
+    setInstallState('running');
+    setInstallPct(5);
+    setInstallHeadline('กำลังอัปเดตระบบเว็บ 8080 & 80 ธีมผ่าน Telnet...');
+    setInstallSub('กำลังเตรียมแพ็กเกจในแอป (ไม่ใช้เว็บ 8080 เดิม)');
+    logLine('\n=== เริ่มอัปเดตระบบเว็บ & 80 ธีมผ่าน Native Telnet (:23) ===');
+    let listener = null;
+    try {
+      if (typeof plugin.addListener === 'function') {
+        listener = await plugin.addListener('telnetProgress', (ev) => {
+          if (ev && typeof ev.pct === 'number') setInstallPct(ev.pct);
+          if (ev && ev.msg) {
+            setInstallSub(ev.msg);
+            logLine(`• ${ev.msg}`);
+          }
+        });
+      }
+      const res = await plugin.installSmartSystem({ host: '192.168.3.1', telnetPort: 23, httpPort: 8080 });
+      setInstallPct(100);
+      setInstallState('done');
+      setInstallHeadline('อัปเดตเว็บ & 80 ธีมลงรถสำเร็จ 100%!');
+      setInstallSub(`ส่งไฟล์ ${res?.files || 0} ไฟล์ (${((res?.bytes || 0) / 1048576).toFixed(1)} MB) เรียบร้อย`);
+      logLine(`✓ Native Telnet Update OK: ${JSON.stringify(res)}`);
+      notify('อัปเดตเว็บ & 80 ธีมลงรถสำเร็จแล้ว!');
+      await refreshState(true);
+    } catch (e) {
+      const msg = String(e?.message || e);
+      recordAppError('BikeTelnet.installSmartSystem', msg);
+      setInstallState('fail');
+      setInstallHeadline('อัปเดตผ่าน Telnet ไม่สำเร็จ');
+      setInstallSub(msg);
+      logLine(`✕ Telnet Error: ${msg}`);
+      notify(`อัปเดตผ่าน Telnet ไม่สำเร็จ: ${msg}`, 'warn');
+    } finally {
+      if (listener && typeof listener.remove === 'function') {
+        try { await listener.remove(); } catch {}
+      }
+      setInstallBusy(false);
+    }
+  }
+
   async function triggerSafeRollback(fullUninstall = false) {
     const base = installBaseUrl;
     const ep = fullUninstall ? '/sys?do=uninstall' : '/sys?do=factory';
@@ -1756,6 +1806,14 @@ export default function App() {
                   ถอนการติดตั้ง
                 </button>
               </div>
+              <button
+                className="btn btn-navy btn-block"
+                style={{ marginTop: 8 }}
+                disabled={installBusy}
+                onClick={runNativeTelnetSystemUpdate}
+              >
+                อัปเดตเว็บ 8080 &amp; 80 ธีมลงรถ (Telnet :23)
+              </button>
             </section>
 
             {/* ===== GUIDED SYSTEM INSTALLER & FAILSAFE PROGRESS ===== */}
@@ -2490,10 +2548,9 @@ export default function App() {
               </button>
               <button className="btn btn-blue" onClick={() => {
                 setTelnetOpen(false);
-                setTarget('bike');
-                runGuidedSystemInstall();
+                runNativeTelnetSystemUpdate();
               }}>
-                ติดตั้งผ่านพอร์ต 8080 เลย
+                อัปเดตผ่าน Telnet ในแอปเลย
               </button>
             </div>
           </div>

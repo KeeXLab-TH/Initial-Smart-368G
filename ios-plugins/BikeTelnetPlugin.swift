@@ -1,0 +1,313 @@
+import Network
+import CryptoKit
+
+class SmartBridgeViewController: CAPBridgeViewController {
+    override open func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        bridge?.registerPluginInstance(BikeTelnetPlugin())
+    }
+}
+
+@objc(BikeTelnetPlugin)
+public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "BikeTelnetPlugin"
+    public let jsName = "BikeTelnet"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "probe", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "installSmartSystem", returnType: CAPPluginReturnPromise),
+    ]
+
+    private func emitProgress(_ pct: Int, _ msg: String) {
+        notifyListeners("telnetProgress", data: ["pct": pct, "msg": msg])
+    }
+
+    @objc func probe(_ call: CAPPluginCall) {
+        let host = call.getString("host") ?? "192.168.3.1"
+        let port = UInt16(call.getInt("port") ?? 23)
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let conn = try self.connectTelnet(host: host, port: port)
+                defer { conn.cancel() }
+                let ver = try self.execTelnet(conn, "head -n 1 /etc/zt/www/zt_ver.txt 2>/dev/null | cut -d' ' -f1", timeout: 5)
+                let df = try self.execTelnet(conn, "df -k /etc/zt | tail -n 1 | tr -s ' ' | cut -d' ' -f4", timeout: 5)
+                call.resolve(["ok": true, "ver": ver.trimmingCharacters(in: .whitespacesAndNewlines), "freeKb": df.trimmingCharacters(in: .whitespacesAndNewlines)])
+            } catch {
+                call.reject("Telnet probe failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    @objc func installSmartSystem(_ call: CAPPluginCall) {
+        let host = call.getString("host") ?? "192.168.3.1"
+        let telnetPort = UInt16(call.getInt("telnetPort") ?? 23)
+        let httpPort = call.getInt("httpPort") ?? 8080
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                self.emitProgress(5, "กำลังสร้างแพ็กเกจ 80 ธีม + เว็บใหม่...")
+                let (tarUrl, md5Hex, fileCount, tarSize) = try self.buildSmartTar()
+                defer { try? FileManager.default.removeItem(at: tarUrl) }
+
+                self.emitProgress(15, "กำลังเชื่อมต่อ Telnet \(host):\(telnetPort)...")
+                let conn = try self.connectTelnet(host: host, port: telnetPort)
+                defer { conn.cancel() }
+
+                _ = try self.execTelnet(conn, "[ -f /tmp/zt_web.conf ] && killall inetd && sleep 1; echo FREE", timeout: 8)
+                _ = try self.execTelnet(conn, "echo 'cat > /tmp/zt_smart.tar.tmp' > /tmp/ztin.sh", timeout: 5)
+                _ = try self.execTelnet(conn, "echo '9500 stream tcp nowait root /bin/sh sh /tmp/ztin.sh' > /tmp/ztx.conf", timeout: 5)
+                _ = try self.execTelnet(conn, "echo '9501 stream tcp nowait root /bin/busybox md5sum /tmp/zt_smart.tar.tmp' >> /tmp/ztx.conf", timeout: 5)
+                _ = try self.execTelnet(conn, "/usr/sbin/inetd /tmp/ztx.conf", timeout: 5)
+
+                let mbStr = String(format: "%.1f", Double(tarSize) / 1048576.0)
+                self.emitProgress(25, "กำลังอัปโหลด \(fileCount) ไฟล์ (\(mbStr) MB) ไปยังรถ...")
+                try self.streamFile(host: host, port: 9500, fileUrl: tarUrl, totalSize: tarSize)
+
+                self.emitProgress(75, "กำลังตรวจสอบความถูกต้อง MD5 บนรถ...")
+                let remoteMd5 = try self.readSmallTcp(host: host, port: 9501)
+                if !remoteMd5.hasPrefix(md5Hex) {
+                    throw NSError(domain: "BikeTelnet", code: 2, userInfo: [NSLocalizedDescriptionKey: "MD5 ไม่ตรงกัน (\(remoteMd5))"])
+                }
+
+                _ = try self.execTelnet(conn, "killall inetd 2>/dev/null; rm -f /tmp/ztx.conf /tmp/ztin.sh", timeout: 5)
+                _ = try self.execTelnet(conn, "mv /tmp/zt_smart.tar.tmp /tmp/zt_smart.tar && sync", timeout: 10)
+
+                self.emitProgress(85, "กำลังล้างเว็บ 8080 เดิมและติดตั้ง 80 ธีมใหม่...")
+                _ = try self.execTelnet(conn, "rm -rf /etc/zt/www/* && tar xf /tmp/zt_smart.tar -C /etc/zt && chmod 755 /etc/zt/*.sh && rm -f /tmp/zt_smart.tar && sync", timeout: 45)
+
+                self.emitProgress(95, "กำลังเปิดบริการพอร์ต \(httpPort) ใหม่...")
+                _ = try self.execTelnet(conn, "sh /etc/zt/web_start.sh", timeout: 8)
+
+                self.emitProgress(100, "อัปเดตระบบ & 80 ธีมลงรถสำเร็จ!")
+                call.resolve(["ok": true, "files": fileCount, "bytes": tarSize, "md5": md5Hex])
+            } catch {
+                call.reject("อัปเดตลงรถไม่สำเร็จ: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func buildSmartTar() throws -> (URL, String, Int, Int) {
+        guard let pubUrl = Bundle.main.resourceURL?.appendingPathComponent("public") else {
+            throw NSError(domain: "BikeTelnet", code: 1, userInfo: [NSLocalizedDescriptionKey: "ไม่พบโฟลเดอร์ public ในแอป"])
+        }
+        let fm = FileManager.default
+        let tmpTar = fm.temporaryDirectory.appendingPathComponent("zt_smart_\(Int(Date().timeIntervalSince1970)).tar")
+        fm.createFile(atPath: tmpTar.path, contents: nil)
+        let fh = try FileHandle(forWritingTo: tmpTar)
+        defer { try? fh.close() }
+
+        var hasher = Insecure.MD5()
+        var count = 0
+        var totalBytes = 0
+
+        func writeEntry(relPath: String, data: Data, mode: Int) throws {
+            var hdr = Data(count: 512)
+            var fileName = relPath
+            var prefix = ""
+            if fileName.utf8.count > 100, let slash = fileName.lastIndex(of: "/") {
+                prefix = String(fileName[..<slash])
+                fileName = String(fileName[fileName.index(after: slash)...])
+            }
+            let nameBytes = Array(fileName.utf8.prefix(100))
+            hdr.replaceSubrange(0..<nameBytes.count, with: nameBytes)
+            let modeStr = String(format: "%06o\0 ", mode)
+            hdr.replaceSubrange(100..<108, with: Array(modeStr.utf8.prefix(8)))
+            let zeroOct = Array("000000\0 ".utf8)
+            hdr.replaceSubrange(108..<116, with: zeroOct)
+            hdr.replaceSubrange(116..<124, with: zeroOct)
+            let sizeStr = String(format: "%011o\0", data.count)
+            hdr.replaceSubrange(124..<136, with: Array(sizeStr.utf8.prefix(12)))
+            let mtimeStr = String(format: "%011o\0", Int(Date().timeIntervalSince1970))
+            hdr.replaceSubrange(136..<148, with: Array(mtimeStr.utf8.prefix(12)))
+            hdr.replaceSubrange(148..<156, with: Array(repeating: UInt8(0x20), count: 8))
+            hdr[156] = 0x30
+            hdr.replaceSubrange(257..<263, with: Array("ustar\0".utf8))
+            hdr.replaceSubrange(263..<265, with: Array("00".utf8))
+            if !prefix.isEmpty {
+                let pBytes = Array(prefix.utf8.prefix(155))
+                hdr.replaceSubrange(345..<(345 + pBytes.count), with: pBytes)
+            }
+            var sum = 0
+            for b in hdr { sum += Int(b) }
+            let sumStr = String(format: "%06o\0 ", sum)
+            hdr.replaceSubrange(148..<156, with: Array(sumStr.utf8.prefix(8)))
+
+            try fh.write(contentsOf: hdr)
+            hasher.update(data: hdr)
+            totalBytes += 512
+
+            if !data.isEmpty {
+                try fh.write(contentsOf: data)
+                hasher.update(data: data)
+                totalBytes += data.count
+                let pad = (512 - (data.count % 512)) % 512
+                if pad > 0 {
+                    let z = Data(count: pad)
+                    try fh.write(contentsOf: z)
+                    hasher.update(data: z)
+                    totalBytes += pad
+                }
+            }
+            count += 1
+        }
+
+        let bikeDir = pubUrl.appendingPathComponent("bike")
+        for s in ["web.sh", "web_start.sh", "wifi.sh", "zt_start.sh", "camflip.sh", "libsdk_camera_flipH.so"] {
+            let u = bikeDir.appendingPathComponent(s)
+            if fm.fileExists(atPath: u.path), let d = try? Data(contentsOf: u) {
+                try writeEntry(relPath: s, data: d, mode: 0o755)
+            }
+        }
+        let minHtml = "<!doctype html><html lang=\"th\"><head><meta charset=\"utf-8\"><title>Initial Zontes SMART</title></head><body style=\"background:#0b1220;color:#e2e8f0;font-family:sans-serif;text-align:center;padding:40px\"><h2>Initial Zontes SMART API (:8080)</h2><p>กรุณาควบคุมผ่านแอป Initial Zontes SMART บนมือถือ</p></body></html>"
+        try writeEntry(relPath: "www/index.html", data: Data(minHtml.utf8), mode: 0o644)
+        try writeEntry(relPath: "www/zt_ver.txt", data: Data("full 1.4.9-smart\n".utf8), mode: 0o644)
+
+        func walkDir(_ dir: URL, _ prefix: String, skipFactory: Bool) throws {
+            guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey]) else { return }
+            for item in items {
+                let name = item.lastPathComponent
+                if skipFactory && name.hasPrefix("factory_") { continue }
+                let isDir = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                let rel = "\(prefix)/\(name)"
+                if isDir {
+                    try walkDir(item, rel, skipFactory: false)
+                } else if let d = try? Data(contentsOf: item) {
+                    try writeEntry(relPath: rel, data: d, mode: 0o644)
+                }
+            }
+        }
+        try walkDir(pubUrl.appendingPathComponent("th"), "th", skipFactory: true)
+        try walkDir(pubUrl.appendingPathComponent("fonts"), "fonts", skipFactory: false)
+
+        let eof = Data(count: 1024)
+        try fh.write(contentsOf: eof)
+        hasher.update(data: eof)
+        totalBytes += 1024
+
+        let md5Hex = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return (tmpTar, md5Hex, count, totalBytes)
+    }
+
+    private func connectTelnet(host: String, port: UInt16) throws -> NWConnection {
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        let readySem = DispatchSemaphore(value: 0)
+        var readyErr: Error?
+        conn.stateUpdateHandler = { st in
+            switch st {
+            case .ready: readySem.signal()
+            case .failed(let e): readyErr = e; readySem.signal()
+            default: break
+            }
+        }
+        conn.start(queue: DispatchQueue.global(qos: .userInitiated))
+        if readySem.wait(timeout: .now() + 6) == .timedOut {
+            conn.cancel()
+            throw NSError(domain: "BikeTelnet", code: 3, userInfo: [NSLocalizedDescriptionKey: "หมดเวลาเชื่อมต่อ \(host):\(port)"])
+        }
+        if let e = readyErr { conn.cancel(); throw e }
+
+        let loginStr = try readUntil(conn, match: "login:", timeout: 6)
+        _ = loginStr
+        try sendRaw(conn, Data("root\n".utf8))
+        _ = try readUntil(conn, match: "# ", timeout: 6)
+        return conn
+    }
+
+    private func execTelnet(_ conn: NWConnection, _ cmd: String, timeout: TimeInterval) throws -> String {
+        let marker = "ZT_DONE_\(Int.random(in: 100000...999999))"
+        try sendRaw(conn, Data("\(cmd); echo \(marker)\n".utf8))
+        return try readUntil(conn, match: marker, timeout: timeout)
+    }
+
+    private func sendRaw(_ conn: NWConnection, _ data: Data) throws {
+        let sem = DispatchSemaphore(value: 0)
+        var sendErr: Error?
+        conn.send(content: data, completion: .contentProcessed { err in
+            sendErr = err; sem.signal()
+        })
+        if sem.wait(timeout: .now() + 10) == .timedOut {
+            throw NSError(domain: "BikeTelnet", code: 4, userInfo: [NSLocalizedDescriptionKey: "Send timeout"])
+        }
+        if let e = sendErr { throw e }
+    }
+
+    private func readUntil(_ conn: NWConnection, match: String, timeout: TimeInterval) throws -> String {
+        var acc = ""
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let sem = DispatchSemaphore(value: 0)
+            var chunkData: Data?
+            var recvErr: Error?
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, err in
+                chunkData = data; recvErr = err; sem.signal()
+            }
+            let rem = max(0.1, deadline.timeIntervalSinceNow)
+            if sem.wait(timeout: .now() + rem) == .timedOut { break }
+            if let e = recvErr { throw e }
+            if let d = chunkData, !d.isEmpty {
+                var clean = Data()
+                var i = 0
+                while i < d.count {
+                    if d[i] == 0xff && i + 2 < d.count { i += 3; continue }
+                    if d[i] != 0x00 { clean.append(d[i]) }
+                    i += 1
+                }
+                acc += String(data: clean, encoding: .utf8) ?? ""
+                if acc.contains(match) { return acc }
+            }
+        }
+        throw NSError(domain: "BikeTelnet", code: 5, userInfo: [NSLocalizedDescriptionKey: "หมดเวลารอ \(match)"])
+    }
+
+    private func streamFile(host: String, port: UInt16, fileUrl: URL, totalSize: Int) throws {
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        let readySem = DispatchSemaphore(value: 0)
+        var readyErr: Error?
+        conn.stateUpdateHandler = { st in
+            if case .ready = st { readySem.signal() }
+            else if case .failed(let e) = st { readyErr = e; readySem.signal() }
+        }
+        conn.start(queue: DispatchQueue.global(qos: .userInitiated))
+        if readySem.wait(timeout: .now() + 8) == .timedOut {
+            conn.cancel()
+            throw NSError(domain: "BikeTelnet", code: 6, userInfo: [NSLocalizedDescriptionKey: "เชื่อมต่อพอร์ต \(port) ไม่ได้"])
+        }
+        if let e = readyErr { conn.cancel(); throw e }
+
+        let fh = try FileHandle(forReadingFrom: fileUrl)
+        defer { try? fh.close() }
+        var sent = 0
+        while true {
+            let chunk = fh.readData(ofLength: 65536)
+            if chunk.isEmpty { break }
+            try sendRaw(conn, chunk)
+            sent += chunk.count
+            let pct = 25 + Int((Double(sent) / Double(max(1, totalSize))) * 48.0)
+            emitProgress(min(73, pct), "กำลังอัปโหลด \(sent / 1048576)/\(max(1, totalSize / 1048576)) MB...")
+        }
+        let closeSem = DispatchSemaphore(value: 0)
+        conn.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in closeSem.signal() })
+        _ = closeSem.wait(timeout: .now() + 5)
+        conn.cancel()
+    }
+
+    private func readSmallTcp(host: String, port: UInt16) throws -> String {
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        let sem = DispatchSemaphore(value: 0)
+        var out = Data()
+        conn.stateUpdateHandler = { st in
+            if case .ready = st {
+                func loop() {
+                    conn.receive(minimumIncompleteLength: 1, maximumLength: 4096) { d, _, isComp, _ in
+                        if let d = d { out.append(d) }
+                        if isComp || d == nil { sem.signal() }
+                        else { loop() }
+                    }
+                }
+                loop()
+            } else if case .failed = st { sem.signal() }
+        }
+        conn.start(queue: DispatchQueue.global(qos: .userInitiated))
+        _ = sem.wait(timeout: .now() + 10)
+        conn.cancel()
+        return (String(data: out, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

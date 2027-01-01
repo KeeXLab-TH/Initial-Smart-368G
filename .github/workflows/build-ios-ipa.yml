@@ -141,8 +141,7 @@ jobs:
                   let win = UIWindow(windowScene: windowScene)
                   win.overrideUserInterfaceStyle = .light
                   win.backgroundColor = .white
-                  let storyboard = UIStoryboard(name: "Main", bundle: nil)
-                  win.rootViewController = storyboard.instantiateInitialViewController()
+                  win.rootViewController = SmartBridgeViewController()
                   self.window = win
                   win.makeKeyAndVisible()
               }
@@ -157,6 +156,10 @@ jobs:
               }
           }
           EOF
+
+          # Inject BikeTelnetPlugin (native Swift NWConnection Telnet + TCP 9500/9501 installer)
+          { echo "import Network"; echo "import CryptoKit"; cat ios/App/App/AppDelegate.swift; echo ""; grep -vE '^import (Network|CryptoKit)' ios-plugins/BikeTelnetPlugin.swift; } > ios/App/App/AppDelegate.swift.new
+          mv ios/App/App/AppDelegate.swift.new ios/App/App/AppDelegate.swift
 
       - name: Build unsigned iOS app
         run: |

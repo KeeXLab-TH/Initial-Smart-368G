@@ -16,7 +16,7 @@
       "enabled": true
     },
     "CapacitorUpdater": {
-      "version": "1.4.8",
+      "version": "1.4.9",
       "autoUpdate": false,
       "statsUrl": "",
       "resetWhenUpdate": false
