@@ -195,6 +195,11 @@ button.danger{background:#b91c1c;border-color:#f87171;color:#fff}
 .sliders{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
 .sl label{display:flex;justify-content:space-between;font-size:12px;color:#cbd5e1;margin-bottom:2px}
 .sl input{width:100%;accent-color:#38bdf8}
+.joy-wrap{display:flex;align-items:center;gap:16px;margin:10px 0;padding:12px;background:#070d18;border:1px solid #1e293b;border-radius:14px}
+.dpad{display:grid;grid-template-columns:46px 46px 46px;grid-template-rows:42px 42px 42px;gap:5px;flex-shrink:0}
+.dpad button{padding:0;display:flex;align-items:center;justify-content:center;font-size:15px;border-radius:10px;background:#1e293b}
+.dpad .set-btn{background:#0284c7;border-color:#38bdf8;color:#fff;font-size:12px;font-weight:800;border-radius:50%}
+.joy-side{display:flex;flex-direction:column;gap:6px;flex:1}
 pre{background:#020617;border:1px solid #1e293b;border-radius:10px;padding:8px;font-size:11px;overflow:auto;max-height:115px;margin:5px 0 0;color:#7dd3fc}
 </style></head><body><div class="wrap">
   <div class="top">
@@ -241,6 +246,24 @@ pre{background:#020617;border:1px solid #1e293b;border-radius:10px;padding:8px;f
         <button id="b-mode-s" onclick="setMode('S')">SPORT</button>
         <button onclick="toggleDemo()" id="b-demo">▶ วิ่งอัตโนมัติ</button>
       </div>
+      <div class="joy-wrap">
+        <div class="dpad">
+          <div></div><button onclick="joy('up')" title="ArrowUp">▲</button><div></div>
+          <button onclick="joy('left')" title="ArrowLeft">◀</button>
+          <button class="set-btn" onclick="joy('set')" title="Enter">SET</button>
+          <button onclick="joy('right')" title="ArrowRight">▶</button>
+          <div></div><button onclick="joy('down')" title="ArrowDown">▼</button><div></div>
+        </div>
+        <div class="joy-side">
+          <div style="font-size:12.5px;font-weight:700;color:#38bdf8">🕹 Handlebar Joystick (ปุ่มแฮนด์รถ)</div>
+          <div style="font-size:11.5px;color:#94a3b8">กด <b>SET</b> (หรือ Enter) เพื่อเข้า/เลือก <b>Settings</b> · กด <b>▲▼◀▶</b> เลื่อนเมนู · กด <b>BACK</b> (หรือ Esc) ย้อนกลับ</div>
+          <div class="row" style="margin:2px 0 0">
+            <button onclick="joy('set')" class="on">⚙ เข้าเมนู Settings (SET)</button>
+            <button onclick="joy('back')">↩ ย้อนกลับ (BACK)</button>
+          </div>
+        </div>
+      </div>
+
       <div class="sliders">
         <div class="sl"><label><span>ความเร็ว</span><b id="v-spd">68 km/h</b></label><input id="s-spd" type="range" min="0" max="180" value="68" oninput="pushTelemetry()"></div>
         <div class="sl"><label><span>รอบเครื่อง</span><b id="v-rpm">5200 rpm</b></label><input id="s-rpm" type="range" min="0" max="11000" step="50" value="5200" oninput="pushTelemetry()"></div>
@@ -260,9 +283,108 @@ pre{background:#020617;border:1px solid #1e293b;border-radius:10px;padding:8px;f
 const cvs = document.getElementById('tft');
 const ctx = cvs.getContext('2d');
 let themesExact = {};
+let allThemeKeys = [];
 let imgCache = new Map();
 let state = { power: 'on', screen: 'ride', boot_step: '', boot_pct: 100, theme: 'bighex', name: 'Thanapoom', tagline: 'Excellent of Mechatronics', turn: 'off', blink: false, spd: 68, rpm: 5200, fuel_b: 4, batt: 13.8, mode: 'T', cam_mode: 'frame', dvr: { open: '0', cam: '1', last_hex: '' } };
 let demoOn = false, demoT = 0;
+
+// Handlebar Joystick & Zontes 368G Settings Menu state
+const MENU_ITEMS = [
+  { id: 'theme',   title: '1. ธีมหน้าจอ (Theme Select)',      sub: () => state.theme || 'bighex' },
+  { id: 'mode',    title: '2. โหมดขับขี่ (Riding Mode)',       sub: () => state.mode === 'S' ? 'SPORT' : 'TOUR' },
+  { id: 'cam',     title: '3. กล้องหลังไฟเลี้ยว (Rear Cam)',   sub: () => state.cam_mode === 'full' ? 'เต็มจอ (FULL)' : 'กรอบกลาง (FRAME)' },
+  { id: 'wifi',    title: '4. Wi-Fi & Web API (8080)',         sub: () => 'ZT_e08f210987be_3 · 192.168.3.1:8080' },
+  { id: 'factory', title: '5. สลับหน้าจอโรงงาน (Factory)',     sub: () => state.screen === 'factory' ? 'FACTORY ON' : 'CUSTOM THEME' },
+  { id: 'sys',     title: '6. ข้อมูลระบบรถ (System Info)',     sub: () => 'kunos 4.9.170 aarch64 · ZT-FR5X-24XG' },
+  { id: 'reboot',  title: '7. รีบูตหน้าจอรถ (Reboot TFT)',     sub: () => 'เล่นอนิเมชั่นบูต 51 เฟรมใหม่' },
+];
+let menuOpen = false;
+let menuIdx = 0;
+let subMenu = null; // null | 'theme' | 'wifi' | 'sys'
+let themeCursor = 0;
+let lang = 'TH';
+
+function joy(dir) {
+  if (state.power === 'off') {
+    if (dir === 'set') sendAction('key_on');
+    return;
+  }
+  if (state.power === 'boot' || state.power === 'welcome') return;
+
+  if (!menuOpen) {
+    if (dir === 'set') {
+      menuOpen = true;
+      subMenu = null;
+      return;
+    }
+    const order = ['ride', 'stop', 'day', 'summary'];
+    const cur = order.indexOf(state.screen);
+    if (dir === 'right') setScreen(order[(cur + 1 + order.length) % order.length]);
+    else if (dir === 'left') setScreen(order[(cur - 1 + order.length) % order.length]);
+    else if (dir === 'up') setMode(state.mode === 'T' ? 'S' : 'T');
+    else if (dir === 'down') setTurn(state.turn === 'off' ? 'left' : 'off');
+    return;
+  }
+
+  // Inside Settings Menu
+  if (dir === 'back') {
+    if (subMenu) { subMenu = null; return; }
+    menuOpen = false;
+    return;
+  }
+
+  if (subMenu === 'theme') {
+    if (!allThemeKeys.length) return;
+    if (dir === 'up' || dir === 'left') themeCursor = (themeCursor - 1 + allThemeKeys.length) % allThemeKeys.length;
+    else if (dir === 'down' || dir === 'right') themeCursor = (themeCursor + 1) % allThemeKeys.length;
+    else if (dir === 'set') {
+      setTheme(allThemeKeys[themeCursor]);
+      subMenu = null;
+      menuOpen = false;
+    }
+    return;
+  }
+
+  if (subMenu === 'wifi' || subMenu === 'sys') {
+    if (dir === 'set') subMenu = null;
+    return;
+  }
+
+  if (dir === 'up') menuIdx = (menuIdx - 1 + MENU_ITEMS.length) % MENU_ITEMS.length;
+  else if (dir === 'down') menuIdx = (menuIdx + 1) % MENU_ITEMS.length;
+  else if (dir === 'set' || dir === 'right') {
+    const item = MENU_ITEMS[menuIdx];
+    if (item.id === 'theme') {
+      subMenu = 'theme';
+      themeCursor = Math.max(0, allThemeKeys.indexOf(state.theme));
+    } else if (item.id === 'mode') {
+      setMode(state.mode === 'T' ? 'S' : 'T');
+    } else if (item.id === 'cam') {
+      setCamMode(state.cam_mode === 'frame' ? 'full' : 'frame');
+    } else if (item.id === 'wifi') {
+      subMenu = 'wifi';
+    } else if (item.id === 'factory') {
+      const next = state.screen === 'factory' ? 'ride' : 'factory';
+      setScreen(next);
+      fetch('http://127.0.0.1:8080/sys?do=' + (next === 'factory' ? 'factory' : 'theme'), { method: 'POST' }).catch(() => {});
+    } else if (item.id === 'sys') {
+      subMenu = 'sys';
+    } else if (item.id === 'reboot') {
+      menuOpen = false; subMenu = null;
+      sendAction('key_on');
+    }
+  }
+}
+
+window.addEventListener('keydown', (e) => {
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  if (e.key === 'ArrowUp') { e.preventDefault(); joy('up'); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); joy('down'); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); joy('left'); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); joy('right'); }
+  else if (e.key === 'Enter') { e.preventDefault(); joy('set'); }
+  else if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); joy('back'); }
+});
 
 const BOOT_FRAMES = [];
 let bootAnimStartMs = 0;
@@ -285,6 +407,7 @@ async function init() {
     themesExact = await (await fetch('/themes_exact.json')).json();
     const sel = document.getElementById('theme-sel');
     const keys = Object.keys(themesExact).filter(k => !/_(g|o|p|l|r|dawn|dusk|night|th)$/.test(k)).sort();
+    allThemeKeys = keys;
     for (const k of keys) {
       const o = document.createElement('option');
       o.value = k; o.textContent = k;
@@ -406,6 +529,102 @@ function drawRearCameraOverlay(tSec) {
   }
 }
 
+function drawSettingsOverlay() {
+  ctx.save();
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+  ctx.fillRect(0, 0, 1280, 720);
+
+  // Header bar
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 1280, 78);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(0, 76, 1280, 3);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 30px system-ui';
+  ctx.fillText(subMenu === 'theme' ? 'SETTINGS › เลือกธีมหน้าจอ (80 ธีม)' : subMenu === 'wifi' ? 'SETTINGS › Wi-Fi & Web API' : subMenu === 'sys' ? 'SETTINGS › ข้อมูลระบบรถ' : 'ZONTES 368G · SETTINGS', 48, 49);
+  ctx.fillStyle = '#94a3b8';
+  ctx.textAlign = 'right';
+  ctx.font = '600 18px system-ui';
+  ctx.fillText('▲▼ เลื่อน · SET ตกลง · BACK ย้อนกลับ', 1232, 47);
+  ctx.textAlign = 'left';
+
+  if (subMenu === 'theme') {
+    const start = Math.max(0, Math.min(allThemeKeys.length - 8, themeCursor - 3));
+    const slice = allThemeKeys.slice(start, start + 8);
+    slice.forEach((k, i) => {
+      const idx = start + i;
+      const y = 108 + i * 70;
+      const sel = idx === themeCursor;
+      ctx.fillStyle = sel ? 'rgba(2, 132, 199, 0.35)' : 'rgba(15, 23, 42, 0.7)';
+      ctx.strokeStyle = sel ? '#38bdf8' : '#1e293b';
+      ctx.lineWidth = sel ? 3 : 1;
+      ctx.beginPath(); ctx.roundRect(70, y, 560, 58, 14); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = sel ? '#fff' : '#cbd5e1';
+      ctx.font = sel ? '800 24px system-ui' : '600 22px system-ui';
+      ctx.fillText(`${idx + 1}. ${k}`, 96, y + 37);
+      if (k === state.theme) {
+        ctx.fillStyle = '#4ade80'; ctx.font = '700 16px system-ui'; ctx.textAlign = 'right';
+        ctx.fillText('● ACTIVE', 606, y + 35); ctx.textAlign = 'left';
+      }
+    });
+    // Live preview thumbnail on right
+    const curK = allThemeKeys[themeCursor] || state.theme;
+    const pv = loadImg(`/th/${curK}/ride_t.png`);
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(670, 120, 540, 304, 16); ctx.stroke();
+    ctx.save(); ctx.beginPath(); ctx.roundRect(670, 120, 540, 304, 16); ctx.clip();
+    if (pv.complete && pv.naturalWidth > 0) ctx.drawImage(pv, 670, 120, 540, 304);
+    ctx.restore();
+    ctx.fillStyle = '#38bdf8'; ctx.font = '700 26px system-ui'; ctx.fillText(curK, 670, 466);
+    ctx.fillStyle = '#94a3b8'; ctx.font = '500 18px system-ui'; ctx.fillText('กด SET (Enter) เพื่อติดตั้งธีมนี้ผ่าน /etc/zt/web.sh ทันที', 670, 502);
+  } else if (subMenu === 'wifi' || subMenu === 'sys') {
+    const lines = subMenu === 'wifi'
+      ? [
+          ['Wi-Fi AP SSID', 'ZT_e08f210987be_3'],
+          ['Bike Gateway IP', '192.168.3.1 (Sim: 127.0.0.1)'],
+          ['HTTP API Port', '8080 (Real /etc/zt/web.sh)'],
+          ['Telnet Shell Port', '23 (Sim: 2323 · PTY Echo)'],
+          ['DVR IPC Socket', '/tmp/DVR_Server (4-byte protocol)'],
+          ['Bike ID / Package', 'ZT-FR5X-24XG · PREMIUM (lic=unlocked)'],
+        ]
+      : [
+          ['Kernel / Arch', 'Linux kunos 4.9.170 #456 aarch64'],
+          ['Display', '1280×720 TFT · 60fps · /dev/fb0'],
+          ['ODO / Trip A / Trip B', '4,363 km · 57.9 km · 66.6 km'],
+          ['Battery / Tyres', `${Number(state.batt).toFixed(1)} V · F 34.7 / R 35.1 psi`],
+          ['Camera Daemon', 'smart_camd (ARM64 static · QEMU)'],
+          ['Watchdog Failsafe', 'bootfail=0/3 · MAXTRY=3 · OKWAIT=15s'],
+        ];
+    lines.forEach(([k, v], i) => {
+      const y = 120 + i * 84;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(80, y, 1120, 68, 14); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#94a3b8'; ctx.font = '600 20px system-ui'; ctx.fillText(k, 112, y + 41);
+      ctx.fillStyle = '#f8fafc'; ctx.font = '700 22px ui-monospace, monospace'; ctx.textAlign = 'right';
+      ctx.fillText(v, 1168, y + 42); ctx.textAlign = 'left';
+    });
+  } else {
+    MENU_ITEMS.forEach((it, i) => {
+      const y = 108 + i * 80;
+      const sel = i === menuIdx;
+      ctx.fillStyle = sel ? 'rgba(2, 132, 199, 0.35)' : 'rgba(15, 23, 42, 0.72)';
+      ctx.strokeStyle = sel ? '#38bdf8' : '#1e293b';
+      ctx.lineWidth = sel ? 3 : 1;
+      ctx.beginPath(); ctx.roundRect(80, y, 1120, 68, 16); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = sel ? '#ffffff' : '#cbd5e1';
+      ctx.font = sel ? '800 24px system-ui' : '600 22px system-ui';
+      ctx.fillText(it.title, 112, y + 42);
+      ctx.fillStyle = sel ? '#7dd3fc' : '#64748b';
+      ctx.font = '600 20px system-ui';
+      ctx.textAlign = 'right';
+      ctx.fillText(it.sub() + (sel ? '  ▶' : ''), 1168, y + 42);
+      ctx.textAlign = 'left';
+    });
+  }
+  ctx.restore();
+}
+
 function drawLoop(ms) {
   const tSec = ms / 1000;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 1280, 720);
@@ -500,6 +719,10 @@ function drawLoop(ms) {
 
   if (state.dvr && state.dvr.open === '1' && state.power === 'on') {
     drawRearCameraOverlay(tSec);
+  }
+
+  if (menuOpen && state.power === 'on') {
+    drawSettingsOverlay();
   }
 
   if (state.power === 'on' && state.blink) {
