@@ -14,6 +14,8 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "BikeTelnet"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "probe", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "bikeHttp", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setTheme", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "repair8080", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "installSmartSystem", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listDir", returnType: CAPPluginReturnPromise),
@@ -38,6 +40,121 @@ public class BikeTelnetPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve(["ok": true, "ver": ver.trimmingCharacters(in: .whitespacesAndNewlines), "freeKb": df.trimmingCharacters(in: .whitespacesAndNewlines)])
             } catch {
                 call.reject("Telnet probe failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func rawHttpSync(host: String, port: UInt16, method: String, path: String, body: String?) throws -> (Int, String) {
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: makeWifiTcpParams())
+        let readySem = DispatchSemaphore(value: 0)
+        var readyErr: Error?
+        var isReady = false
+        conn.stateUpdateHandler = { st in
+            if case .ready = st { isReady = true; readySem.signal() }
+            else if case .failed(let e) = st { readyErr = e; readySem.signal() }
+        }
+        conn.start(queue: DispatchQueue.global(qos: .userInitiated))
+        let waited = readySem.wait(timeout: .now() + 4)
+        guard isReady else {
+            conn.cancel()
+            let reason = readyErr?.localizedDescription ?? (waited == .timedOut ? "timeout \(host):\(port)" : "cannot connect")
+            throw NSError(domain: "BikeTelnet", code: 10, userInfo: [NSLocalizedDescriptionKey: reason])
+        }
+        defer { conn.cancel() }
+
+        let bodyData = body != nil ? Data(body!.utf8) : Data()
+        var req = "\(method) \(path) HTTP/1.0\r\nHost: \(host):\(port)\r\nConnection: close\r\n"
+        if !bodyData.isEmpty {
+            req += "Content-Type: text/plain; charset=utf-8\r\nContent-Length: \(bodyData.count)\r\n"
+        } else if method == "POST" {
+            req += "Content-Length: 0\r\n"
+        }
+        req += "\r\n"
+        var reqData = Data(req.utf8)
+        reqData.append(bodyData)
+        try sendRaw(conn, reqData)
+
+        let recvSem = DispatchSemaphore(value: 0)
+        var rawResp = Data()
+        func recvLoop() {
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 16384) { d, _, isComp, _ in
+                if let d = d, !d.isEmpty { rawResp.append(d) }
+                if isComp || d == nil { recvSem.signal() }
+                else { recvLoop() }
+            }
+        }
+        recvLoop()
+        _ = recvSem.wait(timeout: .now() + 6)
+
+        let respStr = String(data: rawResp, encoding: .utf8) ?? ""
+        if let sep = respStr.range(of: "\r\n\r\n") {
+            let head = String(respStr[..<sep.lowerBound])
+            let bodyOut = String(respStr[sep.upperBound...])
+            let firstLine = head.components(separatedBy: "\r\n").first ?? ""
+            let parts = firstLine.split(separator: " ")
+            let code = parts.count >= 2 ? (Int(parts[1]) ?? 200) : 200
+            return (code, bodyOut)
+        }
+        if let sep = respStr.range(of: "\n\n") {
+            let head = String(respStr[..<sep.lowerBound])
+            let bodyOut = String(respStr[sep.upperBound...])
+            let firstLine = head.components(separatedBy: "\n").first ?? ""
+            let parts = firstLine.split(separator: " ")
+            let code = parts.count >= 2 ? (Int(parts[1]) ?? 200) : 200
+            return (code, bodyOut)
+        }
+        if respStr.isEmpty {
+            throw NSError(domain: "BikeTelnet", code: 11, userInfo: [NSLocalizedDescriptionKey: "Empty HTTP response from \(host):\(port)"])
+        }
+        return (200, respStr)
+    }
+
+    @objc func bikeHttp(_ call: CAPPluginCall) {
+        let host = call.getString("host") ?? "192.168.3.1"
+        let port = UInt16(call.getInt("port") ?? 8080)
+        let method = (call.getString("method") ?? "GET").uppercased()
+        let path = call.getString("path") ?? "/state"
+        let body = call.getString("body")
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let (status, text) = try self.rawHttpSync(host: host, port: port, method: method, path: path, body: body)
+                call.resolve(["ok": status >= 200 && status < 300, "status": status, "text": text])
+            } catch {
+                call.reject("HTTP \(method) \(path) failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    @objc func setTheme(_ call: CAPPluginCall) {
+        let host = call.getString("host") ?? "192.168.3.1"
+        let httpPort = UInt16(call.getInt("httpPort") ?? 8080)
+        let telnetPort = UInt16(call.getInt("telnetPort") ?? 23)
+        let rawTheme = (call.getString("theme") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTheme = rawTheme.filter { $0.isLetter || $0.isNumber || $0 == "_" }
+        guard !cleanTheme.isEmpty else {
+            call.reject("Invalid theme name")
+            return
+        }
+        let isFactory = cleanTheme.hasPrefix("factory_")
+        DispatchQueue.global(qos: .userInitiated).async {
+            // 1) Try Wi-Fi-only HTTP :8080 first
+            let ep = isFactory ? "/sys?do=factory" : "/set?theme=\(cleanTheme)"
+            if let (status, text) = try? self.rawHttpSync(host: host, port: httpPort, method: "POST", path: ep, body: nil),
+               status >= 200 && status < 300 {
+                call.resolve(["ok": true, "via": "http8080", "status": status, "text": text.trimmingCharacters(in: .whitespacesAndNewlines)])
+                return
+            }
+            // 2) Automatic fallback via Telnet :23 (writes /etc/zt/theme + /tmp/zt_reload directly!)
+            do {
+                let conn = try self.connectTelnet(host: host, port: telnetPort)
+                defer { conn.cancel() }
+                let cmd = isFactory
+                    ? ": > /etc/zt/factory; rm -f /etc/zt/factory.once; : > /tmp/zt_reload; sync; echo OK_FACTORY"
+                    : "echo '\(cleanTheme)' > /etc/zt/theme; rm -f /etc/zt/factory /etc/zt/factory.once; touch /etc/zt/enable; : > /tmp/zt_reload; sync; echo OK_THEME"
+                let out = try self.execTelnet(conn, cmd, timeout: 8)
+                call.resolve(["ok": true, "via": "telnet23", "status": 200, "text": out.trimmingCharacters(in: .whitespacesAndNewlines)])
+            } catch {
+                call.reject("เปลี่ยนธีมไม่สำเร็จทั้ง HTTP :8080 และ Telnet :23 (\(error.localizedDescription))")
             }
         }
     }

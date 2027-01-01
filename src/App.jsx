@@ -240,24 +240,57 @@ export default function App() {
     return target === 'bike' ? bikeIp.replace(/\/+$/, '') : '';
   }
 
+  function parseBikeEndpoint(baseUrl) {
+    try {
+      const u = new URL(baseUrl || 'http://192.168.3.1:8080');
+      return { host: u.hostname || '192.168.3.1', port: Number(u.port) || 8080 };
+    } catch {
+      return { host: '192.168.3.1', port: 8080 };
+    }
+  }
+
+  // Unified bike HTTP helper: on iOS uses native Wi-Fi-only NWConnection (bypasses 5G Wi-Fi Assist & WKWebView CORS)
+  async function bikeFetch(path, opts = {}) {
+    const method = (opts.method || 'GET').toUpperCase();
+    const base = getInstallBase();
+    const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+    if (isNativeApp && target === 'bike' && plugin && typeof plugin.bikeHttp === 'function') {
+      const { host, port } = parseBikeEndpoint(base);
+      const res = await plugin.bikeHttp({
+        host,
+        port,
+        method,
+        path,
+        ...(opts.body !== undefined ? { body: String(opts.body) } : {}),
+      });
+      return {
+        ok: Boolean(res?.ok),
+        status: Number(res?.status || 0),
+        text: async () => String(res?.text ?? ''),
+      };
+    }
+    return fetch(`${base}${path}`, {
+      method,
+      cache: 'no-store',
+      ...(opts.signal ? { signal: opts.signal } : {}),
+      ...(opts.body !== undefined ? { headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: opts.body } : {}),
+    });
+  }
+
   async function sendBikeCmd(path, successMsg, method = 'POST', body = undefined) {
     if (!bikeReady) {
       notify('ยังไม่ได้ต่อ Wi-Fi รถ (ZT_*) — ล็อกคำสั่งเพื่อความปลอดภัย', 'warn');
       return;
     }
-    const base = getInstallBase();
     setInstallBusy(true);
     try {
-      const r = await fetch(`${base}${path}`, {
-        method,
-        ...(body !== undefined ? { headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body } : {}),
-      });
+      const r = await bikeFetch(path, { method, body });
       const txt = await r.text();
       setInstallLog(`[${method} ${path}] HTTP ${r.status}\n${txt}`);
       setDiagOutput(txt || `HTTP ${r.status} OK`);
       if (r.ok) {
         notify(successMsg);
-        refreshState(true);
+        refreshState(true, true);
       } else {
         recordAppError(`${method} ${path}`, `HTTP ${r.status}: ${txt}`);
         notify(`ส่งคำสั่งไม่สำเร็จ (HTTP ${r.status})`, 'warn');
@@ -376,9 +409,8 @@ export default function App() {
       setZtWifi({ checked: true, ok: false, label: 'โหมดเว็บ GitHub (ต่อ Wi-Fi ZT ที่หน้าติดตั้ง)' });
       return;
     }
-    const base = getInstallBase();
     try {
-      const st = await (await fetch(`${base}/state`, { cache: 'no-store' })).text();
+      const st = await (await bikeFetch('/state')).text();
       if (!applyParsedStateText(st)) throw new Error('Invalid /state response');
       if (!silent) notify('อัปเดตสถานะรถเรียบร้อย');
     } catch {
@@ -389,11 +421,10 @@ export default function App() {
 
   async function checkZtBikeWifiDirect() {
     setZtWifi({ checked: false, ok: false, label: 'กำลังตรวจ 192.168.3.1…' });
-    const base = getInstallBase() || 'http://192.168.3.1:8080';
     try {
       const ctrl = new AbortController();
-      const tm = setTimeout(() => ctrl.abort(), 3000);
-      const r = await fetch(`${base}/state`, { cache: 'no-store', signal: ctrl.signal });
+      const tm = setTimeout(() => ctrl.abort(), 3500);
+      const r = await bikeFetch('/state', { signal: ctrl.signal });
       clearTimeout(tm);
       if (r.ok) {
         const txt = await r.text();
@@ -890,7 +921,7 @@ export default function App() {
       const tm = setTimeout(() => ctrl.abort(), 5000);
       let stateText = '';
       try {
-        const r = await fetch(`${base}/state`, { cache: 'no-store', signal: ctrl.signal });
+        const r = await bikeFetch('/state', { signal: ctrl.signal });
         clearTimeout(tm);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         stateText = await r.text();
@@ -980,9 +1011,18 @@ export default function App() {
         });
         logLine(`✓ Step 5 OK (/update): ${resp.trim()}`);
         updateStep('flash', 'done', `อัปโหลด ${pkgFile.name} สำเร็จ 100%`);
+      } else if (isNativeApp && target === 'bike' && window.Capacitor?.Plugins?.BikeTelnet?.setTheme) {
+        setInstallPct(76);
+        const { host, port } = parseBikeEndpoint(base);
+        const res = await window.Capacitor.Plugins.BikeTelnet.setTheme({ host, httpPort: port, telnetPort: 23, theme: themeId });
+        logLine(`✓ Step 5 OK (native ${res?.via || 'setTheme'} -> ${themeId}): ${res?.text || 'OK'}`);
+        setActiveBikeTheme(themeId);
+        if (themeId.startsWith('factory_')) setBikeSys((p) => ({ ...p, factory: true }));
+        else setBikeSys((p) => ({ ...p, factory: false }));
+        updateStep('flash', 'done', `เปลี่ยนธีม ${THEME_LABELS[themeId] || themeId} สำเร็จ (${res?.via || 'OK'})`);
       } else if (themeId.startsWith('factory_')) {
         setInstallPct(76);
-        const r = await fetch(`${base}/sys?do=factory`, { method: 'POST', cache: 'no-store' });
+        const r = await bikeFetch('/sys?do=factory', { method: 'POST' });
         const t = (await r.text()).trim();
         if (!r.ok) {
           recordAppError('POST /sys?do=factory', `HTTP ${r.status}: ${t}`);
@@ -994,7 +1034,7 @@ export default function App() {
         updateStep('flash', 'done', 'สลับกลับจอโรงงาน (factory) สำเร็จ');
       } else {
         setInstallPct(76);
-        const r = await fetch(`${base}/set?theme=${encodeURIComponent(themeId)}`, { method: 'POST', cache: 'no-store' });
+        const r = await bikeFetch(`/set?theme=${encodeURIComponent(themeId)}`, { method: 'POST' });
         const t = (await r.text()).trim();
         if (!r.ok) {
           const isNew7 = /^(starship|apexgt|oem|cyberhex|redcarbon|racearc|dragon)$/.test(themeId);
@@ -1015,7 +1055,7 @@ export default function App() {
       setInstallHeadline('ขั้นตอน 6/6 · ยืนยันหลังติดตั้ง…');
       setInstallSub('รีเช็ก /state และ Heartbeat หลังอัปเดต');
       updateStep('verify', 'active', 'กำลังอ่านสถานะรถล่าสุด…');
-      const vRes = await fetch(`${base}/state`, { cache: 'no-store' });
+      const vRes = await bikeFetch('/state');
       const st2 = parseKv(await vRes.text());
       if (st2.theme) setActiveBikeTheme(st2.theme);
       setBikeSys((prev) => ({
@@ -1294,14 +1334,39 @@ export default function App() {
     try {
       const isFactory = themeId.startsWith('factory_');
       const ep = isFactory ? '/sys?do=factory' : `/set?theme=${encodeURIComponent(themeId)}`;
-      logLine(`→ POST ${installBaseUrl || '(proxy)'}${ep}`);
-      const r = await fetch(`${installBaseUrl}${ep}`, { method: 'POST', cache: 'no-store' });
-      const t = await r.text();
-      logLine(`← ${r.status}: ${t.trim()}`);
-      setActiveBikeTheme(themeId);
-      notify(isFactory ? 'สลับกลับไปใช้จอโรงงาน Zontes OEM แล้ว' : `ติดตั้งธีม ${THEME_LABELS[themeId] || themeId} แล้ว`);
+      const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.BikeTelnet : null;
+      if (isNativeApp && target === 'bike' && plugin && typeof plugin.setTheme === 'function') {
+        const { host, port } = parseBikeEndpoint(installBaseUrl);
+        logLine(`→ Native setTheme(${themeId}) -> ${host}:${port} (fallback :23)`);
+        const res = await plugin.setTheme({ host, httpPort: port, telnetPort: 23, theme: themeId });
+        logLine(`← OK via ${res?.via || 'native'}: ${res?.text || 'OK'}`);
+        setActiveBikeTheme(themeId);
+        if (isFactory) setBikeSys((p) => ({ ...p, factory: true }));
+        else setBikeSys((p) => ({ ...p, factory: false }));
+        notify(isFactory
+          ? `สลับกลับจอโรงงานแล้ว (${res?.via || 'OK'})`
+          : `เปลี่ยนธีมเป็น ${THEME_LABELS[themeId] || themeId} สำเร็จ (${res?.via || 'OK'})`);
+        await refreshState(true, true);
+      } else {
+        logLine(`→ POST ${installBaseUrl || '(proxy)'}${ep}`);
+        const r = await bikeFetch(ep, { method: 'POST' });
+        const t = (await r.text()).trim();
+        logLine(`← ${r.status}: ${t}`);
+        if (!r.ok) {
+          recordAppError(`POST ${ep}`, `HTTP ${r.status}: ${t}`);
+          notify(`เปลี่ยนธีมไม่สำเร็จ (HTTP ${r.status}: ${t || 'ERR'})`, 'warn');
+          setInstallBusy(false);
+          return;
+        }
+        setActiveBikeTheme(themeId);
+        notify(isFactory ? 'สลับกลับไปใช้จอโรงงาน Zontes OEM แล้ว' : `เปลี่ยนธีมเป็น ${THEME_LABELS[themeId] || themeId} แล้ว`);
+        await refreshState(true, true);
+      }
     } catch (e) {
-      logLine(`✕ Error: ${e.message}`);
+      const msg = String(e?.message || e);
+      recordAppError(`installActiveTheme(${themeId})`, msg);
+      logLine(`✕ Error: ${msg}`);
+      notify(`เปลี่ยนธีมไม่สำเร็จ: ${msg}`, 'warn');
     }
     setInstallBusy(false);
   }
