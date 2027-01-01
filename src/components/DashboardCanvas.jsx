@@ -358,23 +358,26 @@ export default function DashboardCanvas({
       const fallbackThumbUrl = `${ASSET_BASE}t/t_${themeId}.jpg`;
       const thBase = `${ASSET_BASE}th/${themeId}`;
 
+      const hasBgPrefix = themeSpec && Array.isArray(themeSpec.pics) && themeSpec.pics.some((p) => p.startsWith('bg_'));
+      const bgPre = hasBgPrefix ? 'bg_' : '';
+
       let baseUrl = null;
       let ovlUrl = null;
       if (screen === 'ride') {
-        baseUrl = `${thBase}/ride_${layers.nb ? 'nb_' : ''}${m}.png`;
+        baseUrl = `${thBase}/${bgPre}ride_${layers.nb ? 'nb_' : ''}${m}.png`;
         ovlUrl = `${thBase}/ride_o${m}.png`;
       } else if (screen === 'stop') {
-        baseUrl = `${thBase}/stop_${layers.nb ? 'nb_' : ''}${m}.png`;
+        baseUrl = `${thBase}/${bgPre}stop_${layers.nb ? 'nb_' : ''}${m}.png`;
         ovlUrl = `${thBase}/stop_o${m}.png`;
       } else if (screen === 'welc') {
-        baseUrl = `${thBase}/welc_t.png`;
+        baseUrl = `${thBase}/${bgPre}welc_t.png`;
         ovlUrl = `${thBase}/welc_ot.png`;
       } else if (screen === 'sum') {
-        baseUrl = `${thBase}/sum_t.png`;
+        baseUrl = `${thBase}/${bgPre}sum_t.png`;
       } else if (screen === 'day') {
-        baseUrl = `${thBase}/day_t.png`;
+        baseUrl = `${thBase}/${bgPre}day_t.png`;
       } else if (screen === 'pop') {
-        baseUrl = `${thBase}/ride_${m}.png`;
+        baseUrl = `${thBase}/${bgPre}ride_${m}.png`;
         ovlUrl = `${thBase}/pop_a.png`;
       }
 
