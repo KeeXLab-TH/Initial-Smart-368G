@@ -289,24 +289,22 @@ let imgCache = new Map();
 let state = { power: 'on', screen: 'ride', boot_step: '', boot_pct: 100, theme: 'bighex', name: 'Thanapoom', tagline: 'Excellent of Mechatronics', turn: 'off', blink: false, spd: 68, rpm: 5200, fuel_b: 4, batt: 13.8, mode: 'T', cam_mode: 'frame', dvr: { open: '0', cam: '1', last_hex: '' } };
 let demoOn = false, demoT = 0;
 
-// Real Zontes 368G OEM Settings Menu (using exact extracted SET_NIGHT_B_*.png from /usr/bin/Launcher)
+// Exact Zontes 368G Thai OEM Settings Menu (matches real bike photo 100%)
 const MENU_ITEMS = [
-  { id: 'theme',   title: 'THEME · ธีมหน้าจอ (80 ธีม + โรงงาน)', ck: 'SET_NIGHT_B_Check_theme1.png',     uc: 'SET_NIGHT_B_UnCheck_theme1.png',     sub: () => state.theme || 'bighex' },
-  { id: 'dvrprev', title: 'DVR PREVIEW · กล้องหลังสด',            ck: 'SET_NIGHT_B_Check_dvrpreview.png', uc: 'SET_NIGHT_B_UnCheck_dvrpreview.png', sub: () => state.dvr?.open === '1' ? 'REAR LIVE' : 'กด SET เปิดกล้อง' },
-  { id: 'dvrset',  title: 'DVR SETTINGS · ตั้งค่ากล้องไฟเลี้ยว',  ck: 'SET_NIGHT_B_Check_dvrset.png',     uc: 'SET_NIGHT_B_UnCheck_dvrset.png',     sub: () => state.cam_mode === 'full' ? 'FULL SCREEN' : 'CENTER FRAME' },
-  { id: 'tire',    title: 'TPMS · แรงดันลมยาง & อุณหภูมิ',        ck: 'SET_NIGHT_B_Check_tire.png',       uc: 'SET_NIGHT_B_UnCheck_tire.png',       sub: () => 'F 34.7 psi (35°C) · R 35.1 psi (38°C)' },
-  { id: 'tcs',     title: 'TCS · ระบบป้องกันล้อหมุนฟรี',          ck: 'SET_NIGHT_B_Check_tcson.png',      uc: 'SET_NIGHT_B_UnCheck_tcs.png',        sub: () => oemState.tcs ? 'TCS ON' : 'TCS OFF' },
-  { id: 'abs',     title: 'ABS · ระบบเบรก ABS ล้อหลัง',           ck: 'SET_NIGHT_B_Check_abs.png',        uc: 'SET_NIGHT_B_UnCheck_abs.png',        sub: () => oemState.abs ? 'ABS DUAL ON' : 'REAR OFF (OFF-ROAD)' },
-  { id: 'bt',      title: 'BLUETOOTH · เชื่อมต่อบลูทูธ',          ck: 'SET_NIGHT_B_Check_bt.png',         uc: 'SET_NIGHT_B_UnCheck_bt.png',         sub: () => 'ZONTES-368G-BT · Ready' },
-  { id: 'wifi',    title: 'INTERCONNECTION · Wi-Fi & 8080',       ck: 'SET_NIGHT_B_Check_ecconnect.png',  uc: 'SET_NIGHT_B_UnCheck_ecconnect.png',  sub: () => 'ZT_e08f210987be_3 · 192.168.3.1:8080' },
-  { id: 'lcd',     title: 'BRIGHTNESS · ความสว่างจอ TFT',         ck: 'SET_NIGHT_B_Check_lcd.png',        uc: 'SET_NIGHT_B_UnCheck_lcd.png',        sub: () => `Level ${oemState.bright} / 5 (AUTO)` },
-  { id: 'unit',    title: 'UNIT & MODE · หน่วย / โหมดขับขี่',     ck: 'SET_NIGHT_B_Check_unit.png',       uc: 'SET_NIGHT_B_UnCheck_unit.png',       sub: () => `km/h · psi · ${state.mode === 'S' ? 'SPORT' : 'TOUR'}` },
-  { id: 'time',    title: 'TIME · นาฬิกา',                        ck: 'SET_NIGHT_B_Check_time.png',       uc: 'SET_NIGHT_B_UnCheck_time.png',       sub: () => new Date().toTimeString().slice(0, 8) },
-  { id: 'lang',    title: 'LANGUAGE · ภาษา',                      ck: 'SET_NIGHT_B_Check_launguage.png',  uc: 'SET_NIGHT_B_UnCheck_launguage.png',  sub: () => oemState.lang },
-  { id: 'vechl',   title: 'VEHICLE INFO · ข้อมูลระบบรถ',          ck: 'SET_NIGHT_B_Check_vechl.png',      uc: 'SET_NIGHT_B_UnCheck_vechl.png',      sub: () => 'kunos 4.9.170 aarch64 · ZT-FR5X-24XG' },
-  { id: 'reboot',  title: 'UPGRADE / REBOOT · รีบูตจอ 51 เฟรม',   ck: 'SET_NIGHT_B_Check_upgrade.png',    uc: 'SET_NIGHT_B_UnCheck_upgrade.png',    sub: () => 'v1.4.17 · /etc/input/0..50.jpg' },
+  { id: 'theme',   title: 'หัวข้อ',        val: () => String((allThemeKeys.indexOf(state.theme) >= 0 ? allThemeKeys.indexOf(state.theme) : 0) + 1), sub: () => state.theme || 'bighex' },
+  { id: 'unit',    title: 'หน่วย',         val: () => 'km/h',   sub: () => `ความเร็ว km/h · ลมยาง psi · โหมด ${state.mode === 'S' ? 'SPORT' : 'TOUR'}` },
+  { id: 'lang',    title: 'ภาษา',          val: () => oemState.lang, sub: () => 'ภาษาไทย / English' },
+  { id: 'dvrprev', title: 'กล้องหลัง',     val: () => state.dvr?.open === '1' ? 'เปิด' : 'ปิด', sub: () => 'เปิดดูภาพกล้องหลังผ่าน /tmp/DVR_Server' },
+  { id: 'dvrset',  title: 'กรอบกล้อง',     val: () => state.cam_mode === 'full' ? 'เต็มจอ' : 'กรอบกลาง', sub: () => 'รูปแบบกล้องไฟเลี้ยว (smart_camd ARM64)' },
+  { id: 'tire',    title: 'ลมยาง TPMS',    val: () => '34.7/35.1', sub: () => 'หน้า 34.7 psi (35°C) · หลัง 35.1 psi (38°C)' },
+  { id: 'tcs',     title: 'TCS',           val: () => oemState.tcs ? 'เปิด' : 'ปิด', sub: () => 'ระบบป้องกันล้อหมุนฟรี (Traction Control)' },
+  { id: 'abs',     title: 'ABS',           val: () => oemState.abs ? 'เปิด' : 'ปิดล้อหลัง', sub: () => 'ระบบเบรก ABS หน้า-หลัง' },
+  { id: 'lcd',     title: 'ความสว่าง',     val: () => String(oemState.bright), sub: () => `ระดับความสว่างหน้าจอ ${oemState.bright} / 5` },
+  { id: 'wifi',    title: 'Wi-Fi รถ',      val: () => '8080',   sub: () => 'ZT_e08f210987be_3 · 192.168.3.1:8080' },
+  { id: 'time',    title: 'เวลา',          val: () => new Date().toTimeString().slice(0, 5), sub: () => 'ตั้งเวลาหน้าปัดรถ' },
+  { id: 'reboot',  title: 'รีบูตจอ',       val: () => 'BOOT',   sub: () => 'เล่นอนิเมชั่นเปิดรถแท้ 51 เฟรม' },
 ];
-let oemState = { tcs: true, abs: true, bright: 5, lang: 'TH / EN' };
+let oemState = { tcs: true, abs: true, bright: 5, lang: 'ไทย' };
 let menuOpen = false;
 let menuIdx = 0;
 let subMenu = null; // null | 'theme'
@@ -340,46 +338,41 @@ function joy(dir) {
     return;
   }
 
-  if (subMenu === 'theme') {
-    if (!allThemeKeys.length) return;
-    if (dir === 'up' || dir === 'left') themeCursor = (themeCursor - 1 + allThemeKeys.length) % allThemeKeys.length;
-    else if (dir === 'down' || dir === 'right') themeCursor = (themeCursor + 1) % allThemeKeys.length;
-    else if (dir === 'set') {
-      setTheme(allThemeKeys[themeCursor]);
-      subMenu = null;
-      menuOpen = false;
-    }
+  // Exact real Zontes 368G vertical menu: UP/DOWN moves menu row, LEFT/RIGHT/SET changes value!
+  if (dir === 'up') {
+    menuIdx = (menuIdx - 1 + MENU_ITEMS.length) % MENU_ITEMS.length;
+    return;
+  }
+  if (dir === 'down') {
+    menuIdx = (menuIdx + 1) % MENU_ITEMS.length;
     return;
   }
 
-  // Real Zontes horizontal carousel: Left/Right (or Up/Down) scrolls items!
-  if (dir === 'left' || dir === 'up') menuIdx = (menuIdx - 1 + MENU_ITEMS.length) % MENU_ITEMS.length;
-  else if (dir === 'right' || dir === 'down') menuIdx = (menuIdx + 1) % MENU_ITEMS.length;
-  else if (dir === 'set') {
-    const item = MENU_ITEMS[menuIdx];
-    if (item.id === 'theme') {
-      subMenu = 'theme';
-      themeCursor = Math.max(0, allThemeKeys.indexOf(state.theme));
-    } else if (item.id === 'dvrprev') {
-      menuOpen = false;
-      setTurn(state.turn === 'off' ? 'left' : 'off');
-    } else if (item.id === 'dvrset') {
-      setCamMode(state.cam_mode === 'frame' ? 'full' : 'frame');
-    } else if (item.id === 'tcs') {
-      oemState.tcs = !oemState.tcs;
-    } else if (item.id === 'abs') {
-      oemState.abs = !oemState.abs;
-    } else if (item.id === 'lcd') {
-      oemState.bright = (oemState.bright % 5) + 1;
-    } else if (item.id === 'unit') {
-      setMode(state.mode === 'T' ? 'S' : 'T');
-    } else if (item.id === 'lang') {
-      oemState.lang = oemState.lang === 'TH / EN' ? 'EN / TH' : 'TH / EN';
-      fetch('http://127.0.0.1:8080/set?lang=' + (oemState.lang.startsWith('TH') ? 'th' : 'en'), { method: 'POST' }).catch(() => {});
-    } else if (item.id === 'reboot') {
-      menuOpen = false; subMenu = null;
-      sendAction('key_on');
-    }
+  const item = MENU_ITEMS[menuIdx];
+  if (item.id === 'theme' && allThemeKeys.length) {
+    let cur = Math.max(0, allThemeKeys.indexOf(state.theme));
+    if (dir === 'left') cur = (cur - 1 + allThemeKeys.length) % allThemeKeys.length;
+    else if (dir === 'right' || dir === 'set') cur = (cur + 1) % allThemeKeys.length;
+    setTheme(allThemeKeys[cur]);
+  } else if (item.id === 'dvrprev' && (dir === 'set' || dir === 'right' || dir === 'left')) {
+    menuOpen = false;
+    setTurn(state.turn === 'off' ? 'left' : 'off');
+  } else if (item.id === 'dvrset') {
+    setCamMode(state.cam_mode === 'frame' ? 'full' : 'frame');
+  } else if (item.id === 'tcs') {
+    oemState.tcs = !oemState.tcs;
+  } else if (item.id === 'abs') {
+    oemState.abs = !oemState.abs;
+  } else if (item.id === 'lcd') {
+    oemState.bright = dir === 'left' ? ((oemState.bright + 3) % 5) + 1 : (oemState.bright % 5) + 1;
+  } else if (item.id === 'unit') {
+    setMode(state.mode === 'T' ? 'S' : 'T');
+  } else if (item.id === 'lang') {
+    oemState.lang = oemState.lang === 'ไทย' ? 'EN' : 'ไทย';
+    fetch('http://127.0.0.1:8080/set?lang=' + (oemState.lang === 'ไทย' ? 'th' : 'en'), { method: 'POST' }).catch(() => {});
+  } else if (item.id === 'reboot' && dir === 'set') {
+    menuOpen = false;
+    sendAction('key_on');
   }
 }
 
@@ -547,104 +540,157 @@ function drawOemImg(name, x, y, w, h) {
 
 function drawSettingsOverlay() {
   ctx.save();
-  const bg = ctx.createRadialGradient(640, 320, 80, 640, 360, 740);
-  bg.addColorStop(0, '#0c1629'); bg.addColorStop(1, '#02060f');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, 1280, 720);
+  // 1) Exact Zontes 368G Royal Blue Gradient Background + Perspective Glowing Blue Dot Grid
+  const bg = ctx.createLinearGradient(0, 0, 0, 720);
+  bg.addColorStop(0, '#04091e');
+  bg.addColorStop(0.55, '#071a56');
+  bg.addColorStop(1, '#0c37b8');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 1280, 720);
 
-  // Top real Zontes title banner (SET_NIGHT_B_Check_txtbg.png 784x154)
-  drawOemImg('SET_NIGHT_B_Check_txtbg.png', 248, 8, 784, 112);
-  const activeItem = MENU_ITEMS[menuIdx];
-  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
-  ctx.font = '800 28px system-ui';
-  ctx.fillText(subMenu === 'theme' ? 'SELECT THEME · เลือกธีมหน้าจอ (80 ธีม)' : activeItem.title, 640, 56);
-  ctx.fillStyle = '#38bdf8'; ctx.font = '600 18px system-ui';
-  ctx.fillText(subMenu === 'theme' ? '◀▶ เลื่อนเลือกธีม · SET ติดตั้งจริงผ่าน web.sh · BACK ย้อนกลับ' : activeItem.sub(), 640, 88);
+  // Perspective glowing blue floor dots (matching real Zontes 368G photo)
+  for (let row = 0; row < 18; row++) {
+    const p = row / 17;
+    const y = 390 + Math.pow(p, 1.55) * 320;
+    const cols = 38;
+    const spread = 520 + p * 680;
+    const alpha = 0.12 + p * 0.45;
+    const r = 1.6 + p * 2.2;
+    ctx.fillStyle = `rgba(56, 152, 255, ${alpha.toFixed(2)})`;
+    for (let c = 0; c <= cols; c++) {
+      const nx = (c / cols) * 2 - 1;
+      const x = 640 + nx * spread;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 2) Top-left Menu Icon (white rounded border + 3 gold bars, exact match)
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.9)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(76, 62, 92, 74, 8);
+  ctx.stroke();
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(94, 79, 56, 7);
+  ctx.fillRect(94, 96, 56, 7);
+  ctx.fillRect(94, 113, 56, 7);
+
+  // 3) Top-right Crisp Digital Clock (e.g. 18:14)
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = '700 48px system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(new Date().toTimeString().slice(0, 5), 1196, 108);
   ctx.textAlign = 'left';
 
-  if (subMenu === 'theme') {
-    const start = Math.max(0, Math.min(allThemeKeys.length - 7, themeCursor - 3));
-    const slice = allThemeKeys.slice(start, start + 7);
-    slice.forEach((k, i) => {
-      const idx = start + i;
-      const y = 138 + i * 74;
-      const sel = idx === themeCursor;
-      ctx.fillStyle = sel ? 'rgba(2, 132, 199, 0.38)' : 'rgba(15, 23, 42, 0.72)';
-      ctx.strokeStyle = sel ? '#38bdf8' : '#1e293b'; ctx.lineWidth = sel ? 3 : 1;
-      ctx.beginPath(); ctx.roundRect(70, y, 520, 62, 14); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = sel ? '#fff' : '#cbd5e1';
-      ctx.font = sel ? '800 23px system-ui' : '600 21px system-ui';
-      ctx.fillText(`${idx + 1}. ${k}`, 96, y + 39);
-      if (k === state.theme) {
-        ctx.fillStyle = '#4ade80'; ctx.font = '700 15px system-ui'; ctx.textAlign = 'right';
-        ctx.fillText('● ACTIVE', 566, y + 37); ctx.textAlign = 'left';
-      }
-    });
-    drawOemImg('SET_NIGHT_B_Content_stylebg.png', 625, 140, 603, 338);
-    const curK = allThemeKeys[themeCursor] || state.theme;
-    const pv = loadImg(`/th/${curK}/ride_t.png`);
-    ctx.save(); ctx.beginPath(); ctx.roundRect(652, 160, 549, 296, 12); ctx.clip();
-    if (pv.complete && pv.naturalWidth > 0) ctx.drawImage(pv, 652, 160, 549, 296);
-    ctx.restore();
-    ctx.fillStyle = '#38bdf8'; ctx.font = '800 28px system-ui'; ctx.fillText(curK, 652, 524);
-    ctx.fillStyle = '#94a3b8'; ctx.font = '600 18px system-ui'; ctx.fillText('กด SET (Enter) เพื่อสลับธีมนี้ทันที · กด BACK (Esc) ย้อนกลับ', 652, 558);
-    ctx.restore();
-    return;
+  // 4) Left 3-Row Vertical Menu (Previous / Active with Gold Arrows & Box / Next)
+  const prevIdx = (menuIdx - 1 + MENU_ITEMS.length) % MENU_ITEMS.length;
+  const nextIdx = (menuIdx + 1) % MENU_ITEMS.length;
+  const rows = [
+    { item: MENU_ITEMS[prevIdx], y: 278, active: false },
+    { item: MENU_ITEMS[menuIdx], y: 382, active: true },
+    { item: MENU_ITEMS[nextIdx], y: 486, active: false },
+  ];
+  for (const r of rows) {
+    // Left triangle arrow
+    ctx.fillStyle = r.active ? '#f59e0b' : 'rgba(203, 213, 225, 0.7)';
+    ctx.beginPath();
+    const ax = 54, ay = r.y - 10, sz = r.active ? 14 : 9;
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(ax + sz * 1.5, ay - sz);
+    ctx.lineTo(ax + sz * 1.5, ay + sz);
+    ctx.closePath();
+    ctx.fill();
+
+    // Label text
+    ctx.fillStyle = r.active ? '#ffffff' : 'rgba(203, 213, 225, 0.75)';
+    ctx.font = r.active ? '700 32px system-ui, sans-serif' : '500 24px system-ui, sans-serif';
+    ctx.fillText(r.item.title, 152, r.y);
+
+    // Active row: right gold arrow + gold top/bottom value box (like ▶ [ 1 ])
+    if (r.active) {
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.moveTo(392, r.y - 10);
+      ctx.lineTo(366, r.y - 25);
+      ctx.lineTo(366, r.y + 5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Gold top & bottom lines for value box
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(408, r.y - 38, 124, 5);
+      ctx.fillRect(408, r.y + 16, 124, 5);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.fillRect(408, r.y - 33, 124, 49);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 28px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(r.item.val(), 470, r.y - 1);
+      ctx.textAlign = 'left';
+    }
   }
 
-  // Center real Zontes OEM content panel!
-  if (activeItem.id === 'tire') {
-    drawOemImg('SET_NIGHT_B_Content_carbody.png', 409, 175, 462, 278);
-    drawOemImg('SET_NIGHT_B_Content_Fwnormal.png', 425, 295, 139, 149);
-    drawOemImg('SET_NIGHT_B_Content_Rwnormal.png', 715, 292, 138, 153);
-    drawOemImg('SET_NIGHT_B_Content_tireLeftLine.png', 90, 210, 346, 200);
-    drawOemImg('SET_NIGHT_B_Content_tireRightLine.png', 844, 210, 346, 200);
-    ctx.fillStyle = '#38bdf8'; ctx.font = '800 42px system-ui'; ctx.fillText('34.7 psi', 120, 260);
-    ctx.fillStyle = '#cbd5e1'; ctx.font = '600 24px system-ui'; ctx.fillText('FRONT · 35 °C', 120, 300);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#38bdf8'; ctx.font = '800 42px system-ui'; ctx.fillText('35.1 psi', 1160, 260);
-    ctx.fillStyle = '#cbd5e1'; ctx.font = '600 24px system-ui'; ctx.fillText('REAR · 38 °C', 1160, 300);
-    ctx.textAlign = 'left';
-  } else if (activeItem.id === 'theme') {
-    drawOemImg('SET_NIGHT_B_Content_stylebg.png', 338, 150, 603, 338);
+  // 5) Right Side: Exact Gold-Bordered Chamfered Preview Frame (like the real photo!)
+  const activeItem = MENU_ITEMS[menuIdx];
+  const px = 576, py = 216, pw = 540, ph = 312;
+
+  // Gold chamfered top tab + border
+  ctx.save();
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 5;
+  ctx.fillStyle = 'rgba(4, 12, 34, 0.72)';
+  ctx.beginPath();
+  ctx.moveTo(px + 22, py);
+  ctx.lineTo(px + pw - 16, py);
+  ctx.lineTo(px + pw, py + 16);
+  ctx.lineTo(px + pw, py + ph - 16);
+  ctx.lineTo(px + pw - 16, py + ph);
+  ctx.lineTo(px + 16, py + ph);
+  ctx.lineTo(px, py + ph - 16);
+  ctx.lineTo(px, py + 22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Top gold header strip inside frame (like the yellow top bar on the photo!)
+  const hg = ctx.createLinearGradient(px, py, px + pw, py);
+  hg.addColorStop(0, '#f59e0b');
+  hg.addColorStop(0.55, '#fbbf24');
+  hg.addColorStop(1, 'rgba(245, 158, 11, 0.15)');
+  ctx.fillStyle = hg;
+  ctx.fillRect(px + 4, py + 4, pw - 8, 34);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '800 18px system-ui, sans-serif';
+  ctx.fillText(activeItem.id === 'theme' ? `THEME #${activeItem.val()} · ${state.theme}` : activeItem.title.toUpperCase(), px + 18, py + 27);
+
+  // Inner content area
+  const ix = px + 8, iy = py + 42, iw = pw - 16, ih = ph - 50;
+  if (activeItem.id === 'theme') {
     const pv = loadImg(`/th/${state.theme || 'bighex'}/ride_t.png`);
-    ctx.save(); ctx.beginPath(); ctx.roundRect(365, 170, 549, 296, 12); ctx.clip();
-    if (pv.complete && pv.naturalWidth > 0) ctx.drawImage(pv, 365, 170, 549, 296);
-    ctx.restore();
-  } else if (activeItem.id === 'wifi') {
-    drawOemImg('SET_NIGHT_B_Content_ecconnect.png', 160, 165, 549, 296);
-    drawOemImg('SET_NIGHT_B_Content_QRbg.png', 750, 160, 353, 307);
-    ctx.fillStyle = '#f8fafc'; ctx.textAlign = 'center'; ctx.font = '800 24px ui-monospace, monospace';
-    ctx.fillText('ZT_e08f210987be_3', 926, 285);
-    ctx.fillStyle = '#38bdf8'; ctx.font = '700 22px ui-monospace, monospace';
-    ctx.fillText('192.168.3.1:8080', 926, 325);
-    ctx.fillStyle = '#4ade80'; ctx.font = '600 18px system-ui';
-    ctx.fillText('ID: ZT-FR5X-24XG · PREMIUM', 926, 365);
+    if (pv.complete && pv.naturalWidth > 0) {
+      ctx.drawImage(pv, ix, iy, iw, ih);
+    }
+  } else if (activeItem.id === 'tire') {
+    drawOemImg('SET_NIGHT_B_Content_carbody.png', ix + 110, iy + 24, 300, 180);
+    ctx.fillStyle = '#38bdf8'; ctx.font = '800 28px system-ui'; ctx.fillText('34.7 psi', ix + 24, iy + 95);
+    ctx.fillStyle = '#cbd5e1'; ctx.font = '600 18px system-ui'; ctx.fillText('F · 35°C', ix + 24, iy + 125);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#38bdf8'; ctx.font = '800 28px system-ui'; ctx.fillText('35.1 psi', ix + iw - 24, iy + 95);
+    ctx.fillStyle = '#cbd5e1'; ctx.font = '600 18px system-ui'; ctx.fillText('R · 38°C', ix + iw - 24, iy + 125);
     ctx.textAlign = 'left';
   } else {
-    drawOemImg('SET_NIGHT_B_Content_stylebg.png', 338, 150, 603, 338);
-    drawOemImg(activeItem.ck, 588, 195, 104, 104);
-    ctx.textAlign = 'center'; ctx.fillStyle = '#f8fafc'; ctx.font = '800 32px system-ui';
-    ctx.fillText(activeItem.sub(), 640, 355);
-    ctx.fillStyle = '#94a3b8'; ctx.font = '600 20px system-ui';
-    ctx.fillText('กด SET (Enter) เพื่อสลับ/ปรับค่า · กด ◀ ▶ เลื่อนเมนู', 640, 405);
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center';
+    ctx.font = '800 44px system-ui';
+    ctx.fillText(activeItem.val(), ix + iw / 2, iy + 115);
+    ctx.fillStyle = '#bae6fd'; ctx.font = '600 20px system-ui';
+    ctx.fillText(activeItem.sub(), ix + iw / 2, iy + 168);
+    ctx.fillStyle = '#94a3b8'; ctx.font = '500 16px system-ui';
+    ctx.fillText('▲▼ เปลี่ยนหัวข้อ · ◀▶ / SET ปรับค่า · BACK ออก', ix + iw / 2, iy + 220);
     ctx.textAlign = 'left';
   }
-
-  // Bottom REAL Zontes 5-slot curved icon carousel (SET_NIGHT_B_UnCheck_bg0..4 + Check_light2)
-  const slots = [
-    { dx: -2, x: 110, y: 556, w: 166, h: 109, bg: 'SET_NIGHT_B_UnCheck_bg0.png' },
-    { dx: -1, x: 325, y: 566, w: 138, h: 89,  bg: 'SET_NIGHT_B_UnCheck_bg1.png' },
-    { dx:  0, x: 552, y: 545, w: 176, h: 118, bg: 'SET_NIGHT_B_Check_light0.png' },
-    { dx:  1, x: 817, y: 566, w: 138, h: 89,  bg: 'SET_NIGHT_B_UnCheck_bg3.png' },
-    { dx:  2, x: 1004,y: 556, w: 166, h: 109, bg: 'SET_NIGHT_B_UnCheck_bg4.png' },
-  ];
-  for (const sl of slots) {
-    const idx = (menuIdx + sl.dx + MENU_ITEMS.length) % MENU_ITEMS.length;
-    const it = MENU_ITEMS[idx];
-    drawOemImg(sl.bg, sl.x, sl.y, sl.w, sl.h);
-    const iw = sl.dx === 0 ? 78 : 56;
-    drawOemImg(sl.dx === 0 ? it.ck : it.uc, sl.x + (sl.w - iw) / 2, sl.y + (sl.h - iw) / 2 - 4, iw, iw);
-  }
+  ctx.restore();
   ctx.restore();
 }
 
