@@ -23,6 +23,7 @@ const HOST = getArg('--host', '192.168.3.1');
 const TELNET_PORT = Number(getArg('--port', '23'));
 const HTTP_PORT = Number(getArg('--http-port', '8080'));
 const DRY_RUN = args.includes('--dry-run');
+const REPAIR_ONLY = args.includes('--repair');
 
 const ZT_DIR = path.resolve(__dirname, '..', '..', 'zt_work');
 const PUB_TH = path.resolve(__dirname, '..', 'public', 'th');
@@ -155,6 +156,22 @@ function connectTelnet(host, port) {
 }
 
 async function main() {
+  if (REPAIR_ONLY) {
+    console.log(`[TELNET] Connecting to ${HOST}:${TELNET_PORT} for 8080 repair...`);
+    const sock = await connectTelnet(HOST, TELNET_PORT);
+    try {
+      const chk = await telnetExec(sock, 'killall inetd 2>/dev/null; sleep 1; rm -f /tmp/zt_smart.tar* /tmp/zt_pu.tar* /tmp/zt_wu.tar* /tmp/zt_pics.tar* /tmp/ztx.conf /tmp/ztin.sh /tmp/zt_web.conf; chmod 755 /etc/zt/*.sh 2>/dev/null; ls -l /etc/zt/web.sh /etc/zt/web_start.sh; sh -n /etc/zt/web.sh 2>&1 || echo WEB_SH_ERR');
+      console.log(chk);
+      const st = await telnetExec(sock, 'sh /etc/zt/web_start.sh; sleep 1; netstat -ltn 2>/dev/null | grep 8080 || echo NO_8080');
+      console.log(st);
+      const r = await fetch(`http://${HOST}:${HTTP_PORT}/state`);
+      console.log(`[HTTP ${r.status}]`, (await r.text()).trim());
+    } finally {
+      sock.end();
+    }
+    return;
+  }
+
   const files = collectFiles();
   const tarBuf = createTarBuffer(files);
   const md5 = crypto.createHash('md5').update(tarBuf).digest('hex');
@@ -164,11 +181,11 @@ async function main() {
   console.log(`[TELNET] Connecting to ${HOST}:${TELNET_PORT}...`);
   const sock = await connectTelnet(HOST, TELNET_PORT);
   try {
-    await telnetExec(sock, '[ -f /tmp/zt_web.conf ] && killall inetd && sleep 1; echo FREE');
+    await telnetExec(sock, 'killall inetd 2>/dev/null; sleep 1; rm -rf /tmp/zt_smart.tar* /tmp/zt_pu.tar* /tmp/zt_wu.tar* /tmp/zt_pics.tar* /tmp/zt_pn /tmp/zt_wn /tmp/ztx.conf /tmp/ztin.sh /tmp/zt_web.conf; echo FREE');
     await telnetExec(sock, `echo 'cat > /tmp/zt_smart.tar.tmp' > /tmp/ztin.sh`);
     await telnetExec(sock, `echo '9500 stream tcp nowait root /bin/sh sh /tmp/ztin.sh' > /tmp/ztx.conf`);
     await telnetExec(sock, `echo '9501 stream tcp nowait root /bin/busybox md5sum /tmp/zt_smart.tar.tmp' >> /tmp/ztx.conf`);
-    await telnetExec(sock, `/usr/sbin/inetd /tmp/ztx.conf`);
+    await telnetExec(sock, `/usr/sbin/inetd /tmp/ztx.conf; sleep 1`);
 
     console.log(`[UPLOAD] Streaming ${(tarBuf.length / 1048576).toFixed(2)} MB to ${HOST}:9500...`);
     await new Promise((resolve, reject) => {
@@ -189,11 +206,11 @@ async function main() {
     console.log(`[VERIFY] Remote md5: ${remoteMd5}`);
     if (!remoteMd5.startsWith(md5)) throw new Error(`MD5 mismatch! local=${md5} remote=${remoteMd5}`);
 
-    await telnetExec(sock, 'killall inetd 2>/dev/null; rm -f /tmp/ztx.conf /tmp/ztin.sh');
+    await telnetExec(sock, 'killall inetd 2>/dev/null; sleep 1; rm -f /tmp/ztx.conf /tmp/ztin.sh');
     await telnetExec(sock, 'mv /tmp/zt_smart.tar.tmp /tmp/zt_smart.tar && sync');
-    console.log(`[INSTALL] Extracting to /etc/zt (removing old 8080 web bloat)...`);
-    await telnetExec(sock, 'rm -rf /etc/zt/www/* && tar xf /tmp/zt_smart.tar -C /etc/zt && chmod 755 /etc/zt/*.sh && rm -f /tmp/zt_smart.tar && sync', 45000);
-    await telnetExec(sock, 'sh /etc/zt/web_start.sh');
+    console.log(`[INSTALL] Cleaning old duplicates & extracting to /etc/zt...`);
+    await telnetExec(sock, 'mkdir -p /etc/zt/mine_keep; for n in 1 2 3; do [ -d /etc/zt/th/mine$n ] && rm -rf /etc/zt/mine_keep/mine$n && mv /etc/zt/th/mine$n /etc/zt/mine_keep/; done; find /etc/zt/www -mindepth 1 ! -name zt_set.txt -exec rm -rf {} + 2>/dev/null; rm -rf /etc/zt/th /etc/zt/fonts; tar xf /tmp/zt_smart.tar -C /etc/zt && chmod 755 /etc/zt/*.sh; for n in 1 2 3; do [ -d /etc/zt/mine_keep/mine$n ] && mv /etc/zt/mine_keep/mine$n /etc/zt/th/; done; rmdir /etc/zt/mine_keep 2>/dev/null; rm -f /tmp/zt_smart.tar; sync', 120000);
+    await telnetExec(sock, 'killall inetd 2>/dev/null; sleep 1; rm -f /tmp/zt_web.conf; sh /etc/zt/web_start.sh; sleep 1');
     console.log(`[DONE] Bike updated! Checking http://${HOST}:${HTTP_PORT}/state ...`);
     const stRes = await fetch(`http://${HOST}:${HTTP_PORT}/state`);
     console.log(await stRes.text());
