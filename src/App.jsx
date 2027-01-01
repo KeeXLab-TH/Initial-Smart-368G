@@ -399,6 +399,20 @@ export default function App() {
         }
       }
     } catch {}
+    if (isNativeApp) {
+      try {
+        const plugin = window.Capacitor?.Plugins?.BikeTelnet;
+        if (plugin && typeof plugin.probe === 'function') {
+          const pr = await plugin.probe({ host: '192.168.3.1', port: 23 });
+          if (pr && pr.ok) {
+            setConnOk(false);
+            setZtWifi({ checked: true, ok: true, label: 'ต่อ Wi-Fi รถแล้ว (พอร์ต 8080 ปิดอยู่ · กดซ่อม 8080)' });
+            notify('พบรถทาง Telnet (:23) แต่พอร์ต 8080 ปิดอยู่ — ไปหน้าติดตั้งแล้วกด "ซ่อม 8080"', 'warn');
+            return;
+          }
+        }
+      } catch {}
+    }
     setConnOk(false);
     setZtWifi({ checked: true, ok: false, label: 'ยังไม่ได้ต่อ Wi-Fi ZT_* (192.168.3.1:8080)' });
   }
@@ -1381,7 +1395,7 @@ export default function App() {
                   <p className="hero-sub">Extra Black · จอ TFT 1280×720 · ธีม: <b>{THEME_LABELS[activeBikeTheme] || activeBikeTheme}</b></p>
                   <div className={`conn-line ${connOk ? '' : 'off'}`}>
                     {Ico.wifi}
-                    <span>{connOk ? 'Wi-Fi เชื่อมต่อรถแล้ว (192.168.3.1)' : 'พร้อมเชื่อมต่อ / โหมดจำลอง'}</span>
+                    <span>{connOk ? 'Wi-Fi เชื่อมต่อรถแล้ว (192.168.3.1)' : (isNativeApp ? 'รอเชื่อมต่อ Wi-Fi รถ (192.168.3.1)' : 'พร้อมเชื่อมต่อ / โหมดจำลอง')}</span>
                   </div>
                 </div>
                 <button className="icon-circle" onClick={() => refreshState(true)} aria-label="รีเฟรช">{Ico.refresh}</button>
