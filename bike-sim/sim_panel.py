@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 REPO = "/mnt/d/Zontes368GV2/initial-zontes-smart"
 PUBLIC_DIR = os.path.join(REPO, "public")
+BOOT_ANIM_DIR = os.path.join(REPO, "bike-sim", "boot_anim")
 ZT_DIR = "/etc/zt"
 LIVE_PATH = "/tmp/zt_live"
 OK_PATH = "/tmp/zt_ok"
@@ -83,25 +84,16 @@ def read_tail(path, n=18):
 def run_boot_sequence():
     sim["power"] = "boot"
     sim["turn"] = "off"
-    sim["boot_pct"] = 10
-    sim["boot_step"] = "Booting Linux 4.9.170 #456 aarch64 (kunos)..."
-    os_log("KEY-ON: Linux 4.9.170 aarch64 boot started")
-    time.sleep(0.8)
-
-    sim["boot_pct"] = 35
-    sim["boot_step"] = "Mounting /etc/zt & /media/emmc · Checking /etc/zt/bootfail (0/3)..."
+    sim["boot_started"] = time.time()
+    sim["boot_pct"] = 0
+    sim["boot_step"] = "Playing factory /etc/input/0..50.jpg (animation.fex)..."
+    os_log("KEY-ON: Linux 4.9.170 aarch64 -> playing real Zontes boot animation (51 frames)")
+    time.sleep(0.7)
     os_log("zt_start.sh: enable=1 bootfail=0/3 -> LD_PRELOAD=/etc/zt/zt_theme.so Launcher")
     time.sleep(0.8)
-
-    sim["boot_pct"] = 65
-    sim["boot_step"] = "Starting /usr/bin/DVR (/tmp/DVR_Server) & smart_camd (ARM64)..."
-    os_log("start_dvr.sh: /tmp/DVR_Server ready · smart_camd active")
-    time.sleep(0.7)
-
-    sim["boot_pct"] = 90
-    sim["boot_step"] = "Starting wifi.sh (ZT_e08f210987be_3) & web_start.sh (:8080)..."
+    os_log("start_dvr.sh: /tmp/DVR_Server ready · smart_camd (ARM64) active")
+    time.sleep(0.9)
     os_log("web_start.sh: port 8080 listening · heartbeat alive")
-    time.sleep(0.6)
 
     if os.path.exists(FACTORY_PATH):
         sim["power"] = "on"
@@ -272,6 +264,10 @@ let imgCache = new Map();
 let state = { power: 'on', screen: 'ride', boot_step: '', boot_pct: 100, theme: 'bighex', name: 'Thanapoom', tagline: 'Excellent of Mechatronics', turn: 'off', blink: false, spd: 68, rpm: 5200, fuel_b: 4, batt: 13.8, mode: 'T', cam_mode: 'frame', dvr: { open: '0', cam: '1', last_hex: '' } };
 let demoOn = false, demoT = 0;
 
+const BOOT_FRAMES = [];
+let bootAnimStartMs = 0;
+let lastPower = '';
+
 function loadImg(url) {
   if (imgCache.has(url)) return imgCache.get(url);
   const im = new Image();
@@ -281,6 +277,10 @@ function loadImg(url) {
 }
 
 async function init() {
+  // Preload all 51 real Zontes 368G factory boot animation frames (/etc/input/0..50.jpg)
+  for (let i = 0; i <= 50; i++) {
+    BOOT_FRAMES.push(loadImg(`/boot_anim/${i}.jpg`));
+  }
   try {
     themesExact = await (await fetch('/themes_exact.json')).json();
     const sel = document.getElementById('theme-sel');
@@ -345,43 +345,19 @@ async function poll() {
   } catch {}
 }
 
-function drawBootScreen(tSec) {
-  const g = ctx.createRadialGradient(640, 340, 40, 640, 360, 620);
-  g.addColorStop(0, '#0f172a'); g.addColorStop(1, '#020617');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 1280, 720);
-
-  // Pulsing ring + ZONTES 368G emblem
-  const pulse = 0.5 + 0.5 * Math.sin(tSec * 4);
-  ctx.strokeStyle = `rgba(56,189,248,${0.35 + pulse * 0.45})`;
-  ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.arc(640, 290, 92, 0, Math.PI * 2); ctx.stroke();
-
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 6;
-  ctx.beginPath(); ctx.arc(640, 290, 108, tSec * 2.6, tSec * 2.6 + Math.PI * 0.9); ctx.stroke();
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.textAlign = 'center';
-  ctx.font = '800 54px system-ui';
-  ctx.fillText('ZONTES', 640, 295);
-  ctx.fillStyle = '#38bdf8';
-  ctx.font = '700 22px system-ui';
-  ctx.fillText('368G · INITIAL ZONTES SMART OS', 640, 332);
-
-  // Progress bar
-  const pct = Math.max(0, Math.min(100, state.boot_pct || 0));
-  ctx.fillStyle = '#1e293b';
-  ctx.beginPath(); ctx.roundRect(340, 465, 600, 12, 6); ctx.fill();
-  ctx.fillStyle = '#38bdf8';
-  ctx.beginPath(); ctx.roundRect(340, 465, (600 * pct) / 100, 12, 6); ctx.fill();
-
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '500 18px ui-monospace, monospace';
-  ctx.fillText(state.boot_step || 'Booting...', 640, 515);
-  ctx.fillStyle = '#475569';
-  ctx.font = '500 14px ui-monospace, monospace';
-  ctx.fillText('Linux kunos 4.9.170 #456 SMP PREEMPT aarch64 · /dev/fb0 1280x720', 640, 680);
-  ctx.textAlign = 'left';
+function drawBootScreen(ms) {
+  if (lastPower !== 'boot') {
+    bootAnimStartMs = ms;
+    lastPower = 'boot';
+  }
+  const elapsed = Math.max(0, (ms - bootAnimStartMs) / 1000);
+  const idx = Math.min(50, Math.floor(elapsed * 22));
+  const im = BOOT_FRAMES[idx];
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, 1280, 720);
+  if (im && im.complete && im.naturalWidth > 0) {
+    ctx.drawImage(im, 0, 0, 1280, 720);
+  }
 }
 
 function drawRearCameraOverlay(tSec) {
@@ -444,10 +420,11 @@ function drawLoop(ms) {
   }
 
   if (state.power === 'boot') {
-    drawBootScreen(tSec);
+    drawBootScreen(ms);
     requestAnimationFrame(drawLoop);
     return;
   }
+  lastPower = state.power;
 
   if (demoOn && state.power === 'on') {
     demoT += 0.04;
@@ -599,6 +576,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if p == "/themes_exact.json":
             return self.serve_file(os.path.join(PUBLIC_DIR, "themes_exact.json"))
+        if p.startswith("/boot_anim/"):
+            rel = os.path.basename(p[11:])
+            return self.serve_file(os.path.join(BOOT_ANIM_DIR, rel))
         if p.startswith("/th/"):
             rel = os.path.normpath(p[4:]).lstrip("/\\")
             return self.serve_file(os.path.join(ZT_DIR, "th", rel))
