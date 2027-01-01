@@ -921,6 +921,9 @@ function startTelnetServer() {
           else if (/cat\s+\/etc\/zt\/theme/i.test(mainCmd)) out = `${bikeState.theme}\r\n`;
           else if (/cat\s+\/etc\/zt\/enable/i.test(mainCmd)) out = `${bikeState.enable}\r\n`;
           else if (/cat\s+\/etc\/zt\/bootfail/i.test(mainCmd)) out = '0\r\n';
+          else if (/echo\s+ZT_KF=\$/i.test(mainCmd)) out = 'ZT_KF=0000000000000000\r\n';
+          else if (/echo\s+ZT_KF_AT=\$/i.test(mainCmd)) out = 'ZT_KF_AT==\r\n';
+          else if (/cat\s+\/tmp\/zt_kf\.txt/i.test(mainCmd)) out = 'NONE\r\n';
           else if (/^ls\b.*\/etc\/zt/i.test(mainCmd)) out = 'fonts  th  www  theme  zt_start.sh  zt_theme.so  zt_ver.txt\r\n';
           else {
             // Match ALL `... && echo <TOKEN>` occurrences in mainCmd (excluding `echo ... > file` redirects)
